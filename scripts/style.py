@@ -32,8 +32,8 @@ the style asks for, and how detailed the script writer's image_prompt must be (s
 """
 
 _STYLE_BASE = (
-    "Pastel watercolor storybook art, delicate dark-brown ink lines, translucent washes, "
-    "subtle paper grain, soft light, full-bleed canvas. "
+    "Pastel watercolor storybook illustration, delicate dark-brown ink lines, translucent washes, "
+    "subtle paper grain, soft natural light, full-bleed edge-to-edge canvas. "
 )
 # OZONE/ORBI retain their chibi designs; other living things and surrounding objects keep real forms.
 _STYLE_LIVING = (
@@ -42,14 +42,13 @@ _STYLE_LIVING = (
 )
 # Nonliving subjects retain realistic forms, materials and structure; watercolor is the rendering medium.
 _STYLE_NONLIVING = (
-    "Render the subject with realistic real-world shapes, proportions, materials and structure, "
-    "faithfully simplified without distortion in soft pastel watercolor. "
+    "Keep true real-world shapes, proportions, materials and structure; simplify faithfully without distortion. "
 )
 _DEPTH = {
-    "rich": "One clear focal point with a simple supporting background and soft depth. ",
-    "standard": "Simple uncluttered composition, one clear focal point, a single calm background that fills the canvas. ",
+    "rich": "One clear focal point, restrained foreground/background depth and a relevant supporting setting. ",
+    "standard": "One clear focal point and a simple, uncluttered relevant background. ",
 }
-_STYLE_TAIL = "Soft light."
+_STYLE_TAIL = "Natural perspective and undistorted proportions."
 
 
 def resolve_detail_level() -> str:
@@ -104,6 +103,15 @@ CAMERA_GUIDANCE = {
     "over_shoulder": "Over-the-shoulder view, guide attention from the observer toward the subject.",
     "three_quarter": "Three-quarter view, show form and depth without distorting proportions.",
 }
+
+# Keep important information clear of the subtitle band without forcing every subject
+# into the same center position. Character placement rules remain authoritative.
+SAFE_AREA_GUIDANCE = (
+    "Vertical 9:16 composition; keep the main subject fully inside the frame, "
+    "keep faces and essential details clear of the lower 18% subtitle band; recurring characters may keep their assigned placement, "
+    "but their faces must remain unobstructed. "
+    "No text, labels, numbers, borders or watermarks."
+)
 
 # IDENTITY LOCK: รูปแบบที่บังคับ = บรรทัดแยก  IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]
 IDENTITY_BRACKET_RE = re.compile(r"IDENTITY\s+LOCK\s*:\s*\[([^\]\n]+)\]", re.I)
@@ -290,23 +298,13 @@ def strip_cute_words(text: str) -> str:
 
 
 def build_prompt(scene: dict) -> str:
-    """Build a compact prompt; preserve scene facts, identity and watercolor style within the limit."""
+    """Build a prioritized prompt: never truncate the scene facts or identity lock."""
     raw_desc = str(scene.get("image_prompt", "")).strip()
     has_living = scene_has_living(scene)
     identities = [strip_cute_words(i) for i in extract_identities(raw_desc)]
     identities = [i for i in identities if i]
-    scene_desc = strip_identity(raw_desc).rstrip(".") if identities else re.sub(r"\\s+", " ", raw_desc).rstrip(".")
+    scene_desc = strip_identity(raw_desc).rstrip(".") if identities else re.sub(r"\s+", " ", raw_desc).rstrip(".")
     scene_desc = strip_cute_words(scene_desc)
-
-    if re.match(r"(cross-section|close-up macro)", scene_desc, re.I):
-        shot = "Full-bleed composition extending to all canvas edges."
-    elif str(scene.get("camera_angle", "")).strip().lower() in CAMERA_GUIDANCE:
-        # Explicit semantic camera choice replaces the legacy Scene-ID rotation.
-        shot = ""
-    else:
-        # Backward compatibility for older script.json files without camera_angle.
-        shots = SHOTS_LIVING if has_living else SHOTS_NONLIVING
-        shot = shots[max(0, int(scene.get("id", 1)) - 1) % len(shots)]
 
     identity_instruction = ""
     if identities:
@@ -324,41 +322,31 @@ def build_prompt(scene: dict) -> str:
     mood = strip_cute_words(str(scene.get("color_mood", "")).strip())
     continuity = strip_cute_words(str(scene.get("visual_continuity", "")).strip())
     character_action = strip_cute_words(str(scene.get("character_action", "")).strip()) if char_ids else ""
-    # Keep generated mood and continuity concise; these are visual cues, not permission to add new facts.
-    visual_guidance = " ".join(x for x in [
+    # Mandatory information is never shortened. Optional guidance is appended in
+    # descending priority and omitted first when the prompt budget is reached.
+    mandatory = [
+        f"Scene: {scene_desc}.",
+        identity_instruction,
+        char_instruction,
+        style,
+        SAFE_AREA_GUIDANCE,
+    ]
+    prompt = re.sub(r"\s+", " ", " ".join(x for x in mandatory if x)).strip()
+    optional_guidance = [
         camera_instruction,
         f"Color mood: {mood}." if mood else "",
         f"Continuity: {continuity}." if continuity else "",
         f"Character action: {character_action}." if character_action else "",
-    ] if x)
-
-    # Scene, identity, character references and style are retained; camera guidance is optional.
-    fixed_parts = [char_instruction, identity_instruction, style, visual_guidance]
-    fixed_len = len(" ".join(x for x in fixed_parts if x))
-    scene_prefix, scene_suffix = "Scene: ", ". "
-    available_scene = MAX_PROMPT_CHARS - fixed_len - len(scene_prefix) - len(scene_suffix)
-    if available_scene < 80:
-        print(
-            f"WARNING: prompt ฉาก {scene.get('id')} มีคำสั่งคงที่ {fixed_len} ตัวอักษร "
-            f"เหลือพื้นที่ฉากเพียง {max(0, available_scene)} ตัวอักษร"
-        )
-        available_scene = max(0, available_scene)
-    if len(scene_desc) > available_scene:
-        shortened = scene_desc[:available_scene].rsplit(" ", 1)[0].rstrip(" ,;:-")
-        if shortened:
-            scene_desc = shortened
-        print(
-            f"WARNING: image_prompt ฉาก {scene.get('id')} ถูกย่อคำบรรยายฉาก "
-            f"เพื่อรักษาคำสั่งตัวละครและสไตล์ (เพดาน {MAX_PROMPT_CHARS} ตัวอักษร)"
-        )
-
-    parts = [f"{scene_prefix}{scene_desc}{scene_suffix}", char_instruction, identity_instruction, style, visual_guidance]
-    prompt = re.sub(r"\\s+", " ", " ".join(part for part in parts if part)).strip()
-    if len(prompt) + len(shot) + 1 <= MAX_PROMPT_CHARS:
-        prompt = f"{prompt} {shot}".strip()
+    ]
+    for optional in optional_guidance:
+        if not optional:
+            continue
+        candidate = f"{prompt} {optional}".strip()
+        if len(candidate) <= MAX_PROMPT_CHARS:
+            prompt = candidate
     if len(prompt) > MAX_PROMPT_CHARS:
         print(
             f"WARNING: prompt ฉาก {scene.get('id')} ยาว {len(prompt)} ตัวอักษร "
-            f"เกิน {MAX_PROMPT_CHARS}; ตรวจ output/images/prompt_NN.txt"
+            f"เกิน {MAX_PROMPT_CHARS}; คงข้อมูลฉาก/IDENTITY LOCK ไว้ครบ ไม่ตัดเนื้อหาสำคัญ"
         )
     return prompt

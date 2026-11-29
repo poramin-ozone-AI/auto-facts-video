@@ -92,7 +92,11 @@ def render_scene_clip(scene: dict, idx: int, clip_path: pathlib.Path, ass_path: 
     dur = float(scene["duration"])
     frames = max(1, int(round(dur * FPS)))
     # ภาพนิ่ง ไม่ซูม (v4.3 เป็นต้นไป)
-    base_vf = f"scale={W}:{H}:flags=lanczos"
+    # Preserve source proportions even if an older/manual image bypassed image finalization.
+    base_vf = (
+        f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+        f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0xFAF4E8"
+    )
     print(f"  ภาพนิ่ง | {frames} เฟรม" + (" | + ซับ" if ass_path else ""))
 
     def run(vf: str):

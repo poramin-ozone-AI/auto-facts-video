@@ -6,7 +6,9 @@ v4.4: ใช้โมเดลเดียวคือ Cloudflare Workers AI FLU
   - ถ้า klein ล้มเหลวจริง (429 ซ้ำจนหมดรอบ, 401/403/404 หรือ error ซ้ำทุกรอบ) การรันจะล้มทันที ไม่มีคลิปของวันนั้น
     (หัวข้อจะไม่ถูกบันทึกเป็นใช้แล้ว) จึงให้ retry หลายรอบและรอ 429 นานขึ้นเพื่อให้ทนกว่าเดิม
 
-v5.8: ใช้ camera_angle / color_mood / visual_continuity / character_action จาก script.json เพื่อสร้างภาพที่มีความต่อเนื่องและมุมกล้องตามเนื้อหา\nv4.7: ตัวละครประจำคลิป (OZONE + ORBI) ส่งเป็นภาพอ้างอิง input_image_0..N (multipart) เฉพาะฉากที่ระบุ characters ใน script.json
+v5.8: ใช้ camera_angle / color_mood / visual_continuity / character_action จาก script.json เพื่อสร้างภาพที่มีความต่อเนื่องและมุมกล้องตามเนื้อหา
+
+v4.7: ตัวละครประจำคลิป (OZONE + ORBI) ส่งเป็นภาพอ้างอิง input_image_0..N (multipart) เฉพาะฉากที่ระบุ characters ใน script.json
   - เตรียมภาพอ้างอิงตอนรัน: ตัดขอบโปร่งใส -> แปะบนพื้น CHAR_REF_BG -> ย่อ/ขยายให้ด้านยาวสุด = CHAR_REF_MAX_SIDE (เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512)
   - ถ้า Cloudflare ปฏิเสธเพราะภาพอ้างอิง (HTTP 400/422) หยุดการรันพร้อมข้อความชัดเจน ไม่ถอยไปวาดแบบไม่มีภาพอ้างอิงเงียบๆ
   - บันทึก prompt ที่ส่งจริงไว้ที่ output/images/prompt_NN.txt เพื่อตรวจย้อนหลัง
@@ -30,7 +32,7 @@ import sys
 import time
 
 import requests
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 from style import CHARACTERS, build_prompt, scene_characters
 
@@ -180,14 +182,25 @@ def generate_image(prompt: str, raw_path: pathlib.Path, fn, label: str = "ภา
 
 
 def finalize_image(raw: pathlib.Path, final: pathlib.Path) -> None:
-    """ปรับเป็น 720x1280 (scale อย่างเดียว ไม่ครอป ไม่เติมขอบ) แล้วตรวจขนาดสุดท้าย"""
+    """ปรับเป็น 9:16 โดยไม่บิดเบือน: ภาพไม่ตรงสัดส่วนใช้พื้นหลังเบลอจากภาพเดียวกัน"""
     w, h = check_image_file(raw)
-    if abs(w / h - W / H) > 0.02:
-        print(f"  WARNING: ภาพจากโมเดลไม่ใช่ 9:16 ({w}x{h}) จะถูกปรับเป็น {W}x{H} ตรงๆ อาจดูยืด/หด")
-    subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw), "-vf", f"scale={W}:{H}:flags=lanczos", str(final)],
-        check=True,
-    )
+    with Image.open(raw) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        if image.size != (W, H):
+            print(f"  INFO: ภาพจากโมเดล {w}x{h} ไม่ใช่ 9:16 -> จัดวางแบบไม่บิดเบือนและเติมพื้นหลังเบลอ")
+            background = ImageOps.fit(image, (W, H), method=Image.Resampling.LANCZOS)
+            background = background.filter(ImageFilter.GaussianBlur(radius=max(18, round(W * 0.025))))
+            # ลดรายละเอียดฉากหลังให้ตัวแบบหลักเด่น โดยไม่สร้างแถบสีแข็ง
+            warm = Image.new("RGB", (W, H), (250, 244, 232))
+            background = Image.blend(background, warm, 0.22)
+            foreground = ImageOps.contain(image, (W, H), method=Image.Resampling.LANCZOS)
+            x = (W - foreground.width) // 2
+            y = (H - foreground.height) // 2
+            background.paste(foreground, (x, y))
+            image = background
+        else:
+            image = image.resize((W, H), Image.Resampling.LANCZOS)
+        image.save(final, format="PNG", optimize=True)
     if not final.exists() or final.stat().st_size <= MIN_IMAGE_BYTES:
         sys.exit(f"ไฟล์ภาพสุดท้ายเล็กผิดปกติ: {final}")
     if check_image_file(final) != (W, H):
