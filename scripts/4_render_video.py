@@ -59,11 +59,14 @@ def normalize_audio_two_pass(concat_list: pathlib.Path, output_path: pathlib.Pat
         f"measured_I={stats['input_i']}:measured_TP={stats['input_tp']}:"
         f"measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}:"
         f"offset={stats['target_offset']}:linear=true:print_format=summary"
+        # v5.2: loudnorm + AAC ยังทำให้พีคแตะ 0 dBFS -> limiter กันพีค (level=disabled ไม่ให้ดันระดับกลับขึ้น; limit 0.85 เผื่อ AAC overshoot ให้พีคจริง <= -1 dB)
+        ",alimiter=limit=0.85:level=disabled"
     )
     print(f"ปรับความดังเสียงแบบ 2-pass: เป้าหมาย {target_i:.0f} LUFS / {target_tp:.0f} dBTP")
     subprocess.run([
         "ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
         "-i", str(concat_list), "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+        "-ar", "44100",  # v5.2: loudnorm ทำให้เสียงออกมา 96 kHz -> บังคับ 44.1 kHz ให้ตรงมาตรฐาน/ตรงกับคลิปย่อย
         "-af", filt, "-movflags", "+faststart", str(output_path),
     ], check=True)
 

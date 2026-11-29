@@ -69,7 +69,6 @@ def style_for(has_living: bool) -> str:
     return _STYLE_BASE + (_STYLE_LIVING if has_living else _STYLE_NONLIVING) + _DEPTH[IMAGE_DETAIL_LEVEL] + _STYLE_TAIL
 
 
-STYLE = style_for(False)  # เก็บไว้เพื่อความเข้ากันได้กับโค้ดที่ import STYLE
 
 # Shot variety is a suggestion; scenes starting with cross-section/macro skip it (see build_prompt).
 # v4.4: แยกเป็น 2 ชุด ชุดไม่มีสิ่งมีชีวิตไม่มีคำว่า "characters" และ "eye" (กันโมเดลวาดตัวละคร/ตาในฉากวัตถุ)
@@ -93,7 +92,6 @@ SHOTS_NONLIVING = [
     "Use a three-quarter viewpoint when appropriate.",
     "Use a balanced environmental composition when useful.",
 ]
-SHOTS = SHOTS_LIVING  # เก็บไว้เพื่อความเข้ากันได้กับโค้ดที่ import SHOTS
 
 # IDENTITY LOCK: รูปแบบที่บังคับ = บรรทัดแยก  IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]
 IDENTITY_BRACKET_RE = re.compile(r"IDENTITY\s+LOCK\s*:\s*\[([^\]\n]+)\]", re.I)
@@ -211,16 +209,17 @@ def scene_characters(scene: dict) -> list[str]:
     return normalize_characters(scene.get("characters"))
 
 
-# v4.9: ตัด right_edge (ปุ่มไลก์/คอมเมนต์ของแพลตฟอร์มอยู่ขอบขวา)
-# v4.8: ตำแหน่งตัวละครต่อฉาก (ให้ FLUX วาดเอง แก้ที่พรอมต์) ห้ามมุมขวาล่างเพราะเป็นที่ของปุ่มแพลตฟอร์ม
-# ขอบล่างเว้นไว้สำหรับซับไตเติล ตำแหน่งขอบอนุญาตให้ตัวละครโผล่ครึ่งตัว/ถูกเฟรมตัดได้ แต่ต้องเห็นจุดเด่นของตัวละคร
+# v5.2: เหลือ 2 ตำแหน่ง: hero_center (ฉากที่ 1 ตัวใหญ่กลางภาพ คุยกับคนดูตอนเปิด HOOK) และ bottom_left (ฉากอื่น: OZONE มุมซ้ายล่างตัวเล็ก)
+# เดิม (v4.8-v5.1) มี left_edge/top_peek ทำให้ OZONE ลอยอยู่มุมซ้ายบนแปลกๆ จึงตัดออก; ห้ามมุมขวาล่างเพราะเป็นที่ของปุ่มแพลตฟอร์ม
+# ซับไตเติลทับขาตัวละครได้ แต่ต้องไม่ปิดหน้า (bottom_left อยู่เหนือขอบล่างสุด)
 PLACEMENTS = {
     "hero_center": "Hero framing: the characters are large, close to the camera and centered, faces clearly visible",
-    "left_edge": "Place the characters at the left edge of the frame in the upper or middle area, partly cropped by the frame edge when natural",
-    "top_peek": "The characters peek in from the top edge, upper half visible and cropped by the frame, with faces visible",
     "bottom_left": "Place the characters small in the lower-left, above the bottom quarter, partly tucked behind a scene element when natural",
 }
 PLACEMENT_ORDER = list(PLACEMENTS)  # hero_center ใช้เฉพาะฉากฮุก (ฉากที่ 1)
+# v5.2: ฉากที่ไม่ใช่ฉาก 1 -> OZONE ยืนมุมซ้ายล่างบนพื้นเสมอ ส่วน ORBI วางตำแหน่งอิสระ (ลอยห่างวัตถุหลัก สีหน้าสงสัย)
+OZONE_BOTTOM_LEFT = "OZONE stands on the ground in the lower-left above the bottom quarter, small, face visible"
+ORBI_FREE = "ORBI floats far from the main subject, facing the viewer"
 NEVER_ZONE = "never in the bottom-right corner, keep the bottom quarter uncluttered"
 # คำที่ห้ามอยู่ใน image_prompt ของฉากที่มีตัวละคร (มุมขวาล่าง)
 BOTTOM_RIGHT_RE = re.compile(
@@ -228,18 +227,16 @@ BOTTOM_RIGHT_RE = re.compile(
 
 
 def normalize_placement(value, scene_id: int = 1) -> str:
-    """รหัสตำแหน่งที่ถูกต้อง; ไม่ถูกต้อง/ไม่มี -> ค่าสำรองตามเลขฉาก (ฉาก 1 = hero_center, ฉากอื่นหมุนเวียนตำแหน่งขอบ)"""
+    """รหัสตำแหน่งที่ถูกต้อง; ไม่ถูกต้อง/ไม่มี -> ค่าสำรอง (ฉาก 1 = hero_center, ฉากอื่น = bottom_left)"""
     v = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
     if v in PLACEMENTS and (v != "hero_center" or int(scene_id) == 1):
         return v
-    if int(scene_id) == 1:
-        return "hero_center"
-    edge = PLACEMENT_ORDER[1:]
-    return edge[(int(scene_id) - 2) % len(edge)]
+    return "hero_center" if int(scene_id) == 1 else "bottom_left"
 
 
 def character_instruction(ids: list[str], placement: str = "hero_center") -> str:
-    """ประโยคกำกับให้โมเดลใช้ตัวละครจากภาพอ้างอิงที่แนบ (เรียงตาม ids ตรงกับลำดับภาพที่ส่งจริง)"""
+    """ประโยคกำกับให้โมเดลใช้ตัวละครจากภาพอ้างอิงที่แนบ (เรียงตาม ids ตรงกับลำดับภาพที่ส่งจริง)
+    hero_center: ตัวละครทุกตัวตัวใหญ่กลางภาพ; bottom_left: OZONE มุมซ้ายล่าง (ยืนบนพื้น) ส่วน ORBI ตำแหน่งอิสระ"""
     if not ids:
         return ""
     ordinals = ["first", "second", "third", "fourth"]
@@ -247,13 +244,21 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
         f"the {ordinals[i]} attached reference image shows {CHARACTERS[cid]['name']}, {CHARACTERS[cid]['desc']}"
         for i, cid in enumerate(ids)
     ]
-    place = PLACEMENTS.get(placement, PLACEMENTS["hero_center"])
-    return (
+    head = (
         "Draw the recurring characters exactly as in the attached reference images (same design, colors, outfit): "
         + "; ".join(parts)
         + ". Ignore the reference backgrounds. Pose and expression follow the scene. "
-        + place + ", " + NEVER_ZONE + "."
     )
+    if placement == "bottom_left":
+        pos = []
+        if "ozone" in ids:
+            pos.append(OZONE_BOTTOM_LEFT)
+        if "robot" in ids:
+            pos.append(ORBI_FREE)
+        place = ". ".join(pos)
+    else:
+        place = PLACEMENTS["hero_center"]
+    return head + place + ", " + NEVER_ZONE + "."
 
 
 # v4.2: คำที่ทำให้โมเดลภาพเติมความน่ารัก/หน้าตาให้ของทุกอย่าง -> ตัดออกจากคำบรรยายฉากและ IDENTITY LOCK
@@ -280,7 +285,8 @@ def build_prompt(scene: dict) -> str:
     # ภาพตัดขวาง/ภาพขยายใกล้กำหนดมุมกล้องเองอยู่แล้ว -> ไม่ใส่ shot ซ้ำให้ชนกัน
     scene_desc = strip_cute_words(scene_desc)
     if re.match(r"(cross-section|close-up macro)", scene_desc, re.I):
-        shot = ""
+        # v5.2: ภาพตัดขวาง/ขยายมักได้กรอบมุมมนขอบขาว -> สั่งแบบบวกให้ภาพต่อเนื่องชนทุกขอบ (ไม่ใช้คำปฏิเสธ เพราะ FLUX ไม่มี negative prompt)
+        shot = "The artwork runs seamlessly off all four edges of the canvas, filling the entire frame."
     else:
         shots = SHOTS_LIVING if has_living else SHOTS_NONLIVING
         shot = shots[max(0, int(scene.get("id", 1)) - 1) % len(shots)]

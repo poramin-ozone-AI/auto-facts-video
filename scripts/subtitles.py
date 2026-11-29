@@ -16,6 +16,10 @@
   SUBTITLE_MARGIN_SIDE (90)      ระยะขอบซ้าย/ขวา
   SUBTITLE_OUTLINE (5)           ความหนาขอบดำ
   SUBTITLE_HIGHLIGHT_COLOR (#FFD93B)  สีคำสำคัญ (hex RRGGBB)
+  SUBTITLE_SNAP (1)              (v5.3) ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (0 = ใช้สัดส่วนตัวอักษรล้วน)
+  SUBTITLE_SNAP_WINDOW (0.8)     ขยับได้ไกลสุดกี่วินาทีจากเวลาตามสัดส่วน
+  SUBTITLE_SILENCE_DB (-35)      ระดับเสียงที่ถือว่าเงียบ (dB)
+  SUBTITLE_SILENCE_MIN (0.12)    ช่วงเงียบสั้นสุดที่นับ (วินาที)
 """
 import math
 import os
@@ -36,9 +40,17 @@ MARGIN_SIDE = int(os.getenv("SUBTITLE_MARGIN_SIDE", "90"))
 OUTLINE = int(os.getenv("SUBTITLE_OUTLINE", "5"))
 HIGHLIGHT_COLOR = os.getenv("SUBTITLE_HIGHLIGHT_COLOR", "#FFD93B")
 TAIL_PAD = float(os.getenv("AUDIO_TAIL_PAD", "0.2"))  # ความเงียบท้ายเสียงแต่ละฉาก (ต้องตรงกับขั้น 2)
+# v5.3: ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงในไฟล์เสียง (ffmpeg silencedetect)
+SNAP_ENABLED = ENABLED and os.getenv("SUBTITLE_SNAP", "1") != "0"
+SNAP_WINDOW = float(os.getenv("SUBTITLE_SNAP_WINDOW", "0.8"))        # วินาที: ไกลสุดที่ยอมขยับจากเวลาเดิม
+SNAP_NOISE_DB = float(os.getenv("SUBTITLE_SILENCE_DB", "-35"))       # ต่ำกว่าระดับนี้ถือว่าเงียบ
+SNAP_MIN_SILENCE = float(os.getenv("SUBTITLE_SILENCE_MIN", "0.12"))  # ช่วงเงียบสั้นสุดที่นับ (วินาที)
 
 # คำเชื่อม: ถ้าตัดได้ใกล้เคียงกัน ให้ตัดก่อนคำเหล่านี้ (ท่อนใหม่ขึ้นต้นด้วยคำเชื่อมอ่านลื่นกว่า)
 CONJUNCTIONS = {"และ", "แต่", "เพราะ", "ที่", "ซึ่ง", "เมื่อ", "หรือ", "จึง", "ก็", "แล้ว", "โดย", "จน", "ขณะที่", "ถ้า", "หาก"}
+# v5.2: คำที่ไม่ควรอยู่ท้ายท่อน (ต้องอ่านต่อกับคำถัดไป เช่น "ไม่ | ได้มี", "จะ | รีบ") -> ตัดตรงนี้ได้แต่ถูกหักคะแนนหนัก
+NO_TRAILING = {"ไม่", "ไม่ได้", "ไม่ต้อง", "ไปยัง", "จะ", "ให้", "ต้อง", "กำลัง", "ยัง", "อาจ", "ควร", "เคย", "ใน", "ของ", "จาก", "กับ", "แก่", "ต่อ", "เพื่อ", "ซึ่ง", "ที่", "และ", "แต่", "หรือ", "หาก", "ถ้า", "เมื่อ", "แล้ว", "จึง", "ก็", "โดย"}
+OPEN_END_PENALTY = 10  # หน่วยเดียวกับ |acc-ideal| (ตัวอักษร): ยอมตัดผิดจังหวะก็ต่อเมื่อทางเลือกอื่นไม่สมดุลมาก
 # ห้ามขึ้นต้นท่อนใหม่ด้วยตัวเหล่านี้
 NO_LEADING = ("ๆ", "ฯ", ".", ",", ")", "”", "\"", "?", "!", "…")
 PUNCT_EDGE = " \t\r\n,.;:…\"“”'()"
@@ -119,6 +131,14 @@ def atoms_of(seg: str, seg_start: int, spans) -> list[str]:
     return atoms
 
 
+def ends_open(atoms: list[str], i: int, j: int) -> bool:
+    """ท่อน atoms[i..j] ลงท้ายด้วยคำที่ต้องอ่านต่อ (ดู NO_TRAILING; ตรวจทั้งคำเดี่ยวและคู่ท้าย เช่น ไม่+ได้)"""
+    last = atoms[j].strip(PUNCT_EDGE)
+    if last in NO_TRAILING:
+        return True
+    return j > i and (atoms[j - 1] + atoms[j]).strip(PUNCT_EDGE) in NO_TRAILING
+
+
 def pack(atoms: list[str], max_chars: int) -> list[str]:
     """รวมก้อนเป็นท่อนไม่เกิน max_chars โดยกระจายความยาวให้สมดุล และชอบตัดก่อนคำเชื่อม"""
     chunks, i = [], 0
@@ -137,7 +157,7 @@ def pack(atoms: list[str], max_chars: int) -> list[str]:
             nxt = atoms[j + 1]
             if bad_break(atoms[j], nxt):
                 continue
-            score = abs(acc - ideal) - (3 if nxt.strip() in CONJUNCTIONS else 0)
+            score = abs(acc - ideal) - (3 if nxt.strip() in CONJUNCTIONS else 0) + (OPEN_END_PENALTY if ends_open(atoms, i, j) else 0)
             if best is None or score < best[0]:
                 best = (score, j)
         if best is None:
@@ -194,9 +214,75 @@ def proportional_scene_cues(scene: dict, duration: float = None) -> list[tuple[f
     return [(a, b, c) for a, b, c in cues]
 
 
+def detect_silences(audio_path, noise_db: float = None, min_dur: float = None) -> list[tuple[float, float]]:
+    """(v5.3) หาช่วงเงียบจริงในไฟล์เสียงด้วย ffmpeg silencedetect -> [(เริ่ม, จบ)] ล้มเหลว/ไม่มีไฟล์ = [] (ซับใช้เวลาตามสัดส่วนเดิม)"""
+    noise_db = SNAP_NOISE_DB if noise_db is None else noise_db
+    min_dur = SNAP_MIN_SILENCE if min_dur is None else min_dur
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostats", "-i", str(audio_path), "-af",
+             f"silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=120,
+        )
+    except Exception as e:
+        print(f"WARNING: silencedetect ไม่สำเร็จ ({type(e).__name__}: {e}) -> ใช้เวลาซับตามสัดส่วนเดิม")
+        return []
+    starts = [float(x) for x in re.findall(r"silence_start:\s*(-?[0-9.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*(-?[0-9.]+)", r.stderr)]
+    out = []
+    for i, s in enumerate(starts):
+        e = ends[i] if i < len(ends) else None  # ไม่มี silence_end = เงียบถึงท้ายไฟล์ (ท้ายฉาก ไม่ใช่จุดตัดซับ)
+        if e is not None:
+            out.append((max(0.0, s), e))
+    return out
+
+
+def snap_cues(cues, silences, window: float = None, min_cue: float = 0.35):
+    """(v5.3) ขยับจุดเปลี่ยนซับ (ขอบระหว่างท่อน) ไปกึ่งกลางช่วงเงียบจริงที่ใกล้ที่สุดภายใน window วินาที
+
+    - ช่วงเงียบหนึ่งช่วงใช้ได้ครั้งเดียว และจุดตัดต้องเรียงลำดับเดิม ท่อนสั้นกว่า min_cue วินาทีไม่ได้
+    - ไม่มีช่วงเงียบใกล้พอ = คงเวลาเดิม (ตามสัดส่วนตัวอักษร) ไม่แตะเวลาเริ่มท่อนแรกและเวลาจบท่อนสุดท้าย
+    คืน list ใหม่ [(เริ่ม, จบ, ข้อความ)]"""
+    window = SNAP_WINDOW if window is None else window
+    if len(cues) < 2 or not silences:
+        return [tuple(c) for c in cues]
+    bounds = [float(c[1]) for c in cues[:-1]]
+    first_start, last_end = float(cues[0][0]), float(cues[-1][1])
+    mids = [(s + e) / 2 for s, e in silences]
+    used, new_bounds, prev = set(), [], first_start
+    n = len(bounds)
+    for bi, b in enumerate(bounds):
+        latest = last_end - min_cue * (n - bi)  # เหลือที่ให้ท่อนหลังจากนี้ท่อนละ min_cue
+        best = None
+        for si, m in enumerate(mids):
+            if si in used or abs(m - b) > window or m < prev + min_cue or m > latest:
+                continue
+            if best is None or abs(m - b) < best[0]:
+                best = (abs(m - b), si, m)
+        if best:
+            used.add(best[1])
+            pos = best[2]
+        else:
+            pos = min(max(b, prev + min_cue), latest)
+        new_bounds.append(pos)
+        prev = pos
+    edges = [first_start] + new_bounds + [last_end]
+    return [(edges[i], edges[i + 1], cues[i][2]) for i in range(len(cues))]
+
+
 def scene_cues(scene: dict, duration: float = None) -> list[tuple[float, float, str]]:
-    """(v4.9) แบ่งเวลาซับตามสัดส่วนจำนวนตัวอักษรของแต่ละท่อน (ไม่ใช้ Whisper แล้ว)"""
-    return proportional_scene_cues(scene, duration)
+    """(v4.9) แบ่งเวลาซับตามสัดส่วนจำนวนตัวอักษรของแต่ละท่อน (ไม่ใช้ Whisper แล้ว)
+    (v5.3) ถ้ามีไฟล์เสียงของฉาก จะขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (SUBTITLE_SNAP=0 เพื่อปิด)"""
+    cues = proportional_scene_cues(scene, duration)
+    audio = scene.get("audio")
+    if SNAP_ENABLED and len(cues) > 1 and audio and pathlib.Path(str(audio)).exists():
+        silences = detect_silences(audio)
+        snapped = snap_cues(cues, silences)
+        moved = [abs(a[1] - b[1]) for a, b in zip(cues[:-1], snapped[:-1])]
+        if any(m > 0.01 for m in moved):
+            print(f"  ซับฉาก {scene.get('id')}: ขยับตามช่วงเงียบจริง {sum(m > 0.01 for m in moved)}/{len(moved)} จุด (สูงสุด {max(moved):.2f} วิ)")
+        return snapped
+    return cues
 
 
 # ---------- เขียนไฟล์ ----------
