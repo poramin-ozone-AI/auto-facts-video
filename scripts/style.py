@@ -11,12 +11,11 @@ v4.7: ตัวละครประจำคลิป 2 ตัว (OZONE เด
     ตามภาพที่ส่งจริงของฉากนั้น (ไม่ผูกกับเลข 0/1 ของ input_image_N)
   - ปิดทั้งระบบด้วย CHARACTERS_ENABLED=0
 
-v4.4: ใช้สไตล์ฐานชุดเดียวทุกฉาก (สีน้ำนิทาน โทนพาสเทล รูปทรงกลมมน เรียบง่าย แสงนุ่ม) ฉากทุกฉากจึงดูเป็นภาพชุดเดียวกัน
+v5.7: ใช้สีน้ำพาสเทลกับรูปร่างจริงทั้งฉากมีชีวิตและไม่มีชีวิต ฉากทุกฉากจึงดูเป็นภาพชุดเดียวกัน
   - สิ่งมีชีวิต = kawaii chibi (มีหน้าตา) ตามเดิม
-  - สิ่งไม่มีชีวิต = น่ารักจาก "รูปทรงและสี" (ทรงกลมมนนุ่มคล้ายตุ๊กตา พาสเทล ประกายแสงเล็กๆ) ไม่เอ่ยถึงตา/ปาก/แก้ม/แขนขาเลย
-    (FLUX.2 klein ไม่มี negative prompt การสั่งห้ามหน้าตากลับดึงหน้าตาเข้ามา)
+  - ฉากไม่มีชีวิตรักษารูปร่าง วัสดุ และโครงสร้างจริง ใช้สีน้ำพาสเทลเป็นสไตล์การวาด
   - ประเภทฉากมาจากฟิลด์ has_living ที่ AI ระบุต่อฉาก; ถ้าไม่มี/ไม่ถูกต้องใช้ IDENTITY LOCK เป็นตัวสำรอง
-  - ฉากที่มีทั้งสองอย่าง: เฉพาะตัวละครมีหน้าตา วัตถุรอบข้างเป็นรูปทรงกลมมนเรียบๆ
+  - ฉากมีชีวิต: OZONE/ORBI คงดีไซน์ chibi; สิ่งมีชีวิตอื่นและวัตถุรอบข้างรักษารูปร่างจริง
   - มุมกล้องแยก 2 ชุด (SHOTS_LIVING / SHOTS_NONLIVING) ชุดไม่มีชีวิตไม่มีคำว่า "characters"
 
 v4.3: แยกสไตล์ตามฉาก (style_for) ฉากไม่มีสิ่งมีชีวิตไม่มีคำว่า eyes/kawaii เลย แก้ปัญหาสมองมีลูกตา
@@ -33,31 +32,31 @@ the style asks for, and how detailed the script writer's image_prompt must be (s
 """
 
 _STYLE_BASE = (
-    "Storybook watercolor illustration, soft pastel palette, rounded simple shapes, "
-    "full-bleed edge-to-edge canvas, delicate dark-brown ink outlines, translucent washes, fine paper grain. "
+    "Pastel watercolor storybook art, delicate dark-brown ink lines, translucent washes, "
+    "subtle paper grain, soft light, full-bleed canvas. "
 )
-# ฉากที่มีสิ่งมีชีวิต: ตัวละครเป็น kawaii chibi; วัตถุรอบข้างเป็นรูปทรงกลมมนเรียบๆ (ไม่พูดถึงหน้าตาของวัตถุ)
+# OZONE/ORBI retain their chibi designs; other living things and surrounding objects keep real forms.
 _STYLE_LIVING = (
-    "Living characters are kawaii chibi: big head, big glossy black eyes, rosy cheeks, chubby round body, short limbs, pastel tones. "
-    "Surrounding objects are smooth soft rounded forms in pastel colors. "
+    "OZONE and ORBI retain their chibi designs. All other living things keep realistic species-specific "
+    "anatomy, proportions, markings and limb counts; surrounding objects keep their true shapes and structure. "
 )
-# ฉากไม่มีสิ่งมีชีวิต: ความน่ารักมาจากรูปทรงและสีเท่านั้น ห้ามมีคำเกี่ยวกับหน้าตา/แขนขา/kawaii ในข้อความนี้
+# Nonliving subjects retain realistic forms, materials and structure; watercolor is the rendering medium.
 _STYLE_NONLIVING = (
-    "Everything is drawn as soft rounded plush-like shapes in gentle pastel colors with tiny sparkles of light, "
-    "clean and simple. "
+    "Render the subject with realistic real-world shapes, proportions, materials and structure, "
+    "faithfully simplified without distortion in soft pastel watercolor. "
 )
 _DEPTH = {
-    "rich": "Use visual depth when it helps the scene; keep one clear focal point. ",
-    "standard": "Simple composition with one clear focal point; setting fills the canvas. ",
+    "rich": "One clear focal point with a simple supporting background and soft depth. ",
+    "standard": "Simple uncluttered composition, one clear focal point, a single calm background that fills the canvas. ",
 }
-_STYLE_TAIL = "Soft light. "
+_STYLE_TAIL = "Soft light."
 
 
 def resolve_detail_level() -> str:
-    raw = os.getenv("IMAGE_DETAIL_LEVEL", "rich").strip().lower() or "rich"
+    raw = os.getenv("IMAGE_DETAIL_LEVEL", "standard").strip().lower() or "standard"
     if raw not in _DEPTH:
-        print(f"WARNING: IMAGE_DETAIL_LEVEL '{raw}' ไม่ถูกต้อง (ใช้ได้: standard, rich) -> ใช้ rich")
-        return "rich"
+        print(f"WARNING: IMAGE_DETAIL_LEVEL '{raw}' ไม่ถูกต้อง (ใช้ได้: standard, rich) -> ใช้ standard")
+        return "standard"
     return raw
 
 
@@ -71,7 +70,7 @@ def style_for(has_living: bool) -> str:
 
 
 # Shot variety is a suggestion; scenes starting with cross-section/macro skip it (see build_prompt).
-# v4.4: แยกเป็น 2 ชุด ชุดไม่มีสิ่งมีชีวิตไม่มีคำว่า "characters" และ "eye" (กันโมเดลวาดตัวละคร/ตาในฉากวัตถุ)
+# v5.7: แยกเป็น 2 ชุด ชุดไม่มีสิ่งมีชีวิตไม่มีคำว่า "characters" และ "eye" (กันโมเดลวาดตัวละคร/ตาในฉากวัตถุ)
 SHOTS_LIVING = [
     "Use a medium shot that shows the characters' poses together with their surroundings.",
     "Use a wide establishing composition when it suits the subject.",
@@ -92,6 +91,19 @@ SHOTS_NONLIVING = [
     "Use a three-quarter viewpoint when appropriate.",
     "Use a balanced environmental composition when useful.",
 ]
+
+
+CAMERA_GUIDANCE = {
+    "wide_establishing": "Wide establishing shot, reveal the setting and spatial context.",
+    "medium": "Medium shot, balance the main subject with its immediate environment.",
+    "close_up": "Close-up shot, emphasize the important subject and its defining details.",
+    "macro": "Extreme macro view, show accurate fine structure and texture.",
+    "top_down": "Top-down overhead view, clearly show spatial arrangement and relationships.",
+    "low_angle": "Low-angle view, make the subject's scale and form clear.",
+    "side_profile": "Side profile view, reveal the subject's shape and directional movement.",
+    "over_shoulder": "Over-the-shoulder view, guide attention from the observer toward the subject.",
+    "three_quarter": "Three-quarter view, show form and depth without distorting proportions.",
+}
 
 # IDENTITY LOCK: รูปแบบที่บังคับ = บรรทัดแยก  IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]
 IDENTITY_BRACKET_RE = re.compile(r"IDENTITY\s+LOCK\s*:\s*\[([^\]\n]+)\]", re.I)
@@ -214,13 +226,13 @@ def scene_characters(scene: dict) -> list[str]:
 # ซับไตเติลทับขาตัวละครได้ แต่ต้องไม่ปิดหน้า (bottom_left อยู่เหนือขอบล่างสุด)
 PLACEMENTS = {
     "hero_center": "Hero framing: the characters are large, close to the camera and centered, faces clearly visible",
-    "bottom_left": "Place the characters small in the lower-left, above the bottom quarter, partly tucked behind a scene element when natural",
+    "bottom_left": "Place the characters at medium size on the left side of the scene, standing on the same ground and in the same light as the main subject, full body visible, heads around the middle of the frame",
 }
 PLACEMENT_ORDER = list(PLACEMENTS)  # hero_center ใช้เฉพาะฉากฮุก (ฉากที่ 1)
 # v5.2: ฉากที่ไม่ใช่ฉาก 1 -> OZONE ยืนมุมซ้ายล่างบนพื้นเสมอ ส่วน ORBI วางตำแหน่งอิสระ (ลอยห่างวัตถุหลัก สีหน้าสงสัย)
-OZONE_BOTTOM_LEFT = "OZONE stands on the ground in the lower-left above the bottom quarter, small, face visible"
-ORBI_FREE = "ORBI floats far from the main subject, facing the viewer"
-NEVER_ZONE = "never in the bottom-right corner, keep the bottom quarter uncluttered"
+OZONE_BOTTOM_LEFT = "OZONE stands on the ground at the left, medium size, full body, face clearly visible, looking toward the main subject"
+ORBI_FREE = "Exactly one ORBI floats close beside OZONE at shoulder height, looking toward the main subject"
+NEVER_ZONE = "nothing important in the bottom-right corner"
 # คำที่ห้ามอยู่ใน image_prompt ของฉากที่มีตัวละคร (มุมขวาล่าง)
 BOTTOM_RIGHT_RE = re.compile(
     r"\b(?:bottom|lower)[\s-]*right\b|\bright[\s-]*(?:bottom|lower)\b|\bbottom[\s-]*right[\s-]*corner\b", re.I)
@@ -247,7 +259,8 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
     head = (
         "Draw the recurring characters exactly as in the attached reference images (same design, colors, outfit): "
         + "; ".join(parts)
-        + ". Ignore the reference backgrounds. Pose and expression follow the scene. "
+        + ". Use only the characters, not the reference backgrounds: paint the scene's own background and ground behind them. "
+        "Each character appears exactly once. Pose and expression follow the scene. "
     )
     if placement == "bottom_left":
         pos = []
@@ -277,48 +290,75 @@ def strip_cute_words(text: str) -> str:
 
 
 def build_prompt(scene: dict) -> str:
+    """Build a compact prompt; preserve scene facts, identity and watercolor style within the limit."""
     raw_desc = str(scene.get("image_prompt", "")).strip()
     has_living = scene_has_living(scene)
     identities = [strip_cute_words(i) for i in extract_identities(raw_desc)]
     identities = [i for i in identities if i]
-    scene_desc = strip_identity(raw_desc).rstrip(".") if identities else re.sub(r"\s+", " ", raw_desc).rstrip(".")
-    # ภาพตัดขวาง/ภาพขยายใกล้กำหนดมุมกล้องเองอยู่แล้ว -> ไม่ใส่ shot ซ้ำให้ชนกัน
+    scene_desc = strip_identity(raw_desc).rstrip(".") if identities else re.sub(r"\\s+", " ", raw_desc).rstrip(".")
     scene_desc = strip_cute_words(scene_desc)
+
     if re.match(r"(cross-section|close-up macro)", scene_desc, re.I):
-        # v5.2: ภาพตัดขวาง/ขยายมักได้กรอบมุมมนขอบขาว -> สั่งแบบบวกให้ภาพต่อเนื่องชนทุกขอบ (ไม่ใช้คำปฏิเสธ เพราะ FLUX ไม่มี negative prompt)
-        shot = "The artwork runs seamlessly off all four edges of the canvas, filling the entire frame."
+        shot = "Full-bleed composition extending to all canvas edges."
+    elif str(scene.get("camera_angle", "")).strip().lower() in CAMERA_GUIDANCE:
+        # Explicit semantic camera choice replaces the legacy Scene-ID rotation.
+        shot = ""
     else:
+        # Backward compatibility for older script.json files without camera_angle.
         shots = SHOTS_LIVING if has_living else SHOTS_NONLIVING
         shot = shots[max(0, int(scene.get("id", 1)) - 1) % len(shots)]
+
     identity_instruction = ""
     if identities:
-        if has_living:
-            identity_instruction = (
-                "CHARACTER / SUBJECT IDENTITY MUST MATCH EXACTLY: "
-                + "; ".join(identities)
-                + ". Preserve the same species, anatomy, proportions, base colors, "
-                  "markings, and distinctive features. Only pose, action, expression, "
-                  "camera angle, and environment may change as the scene requires."
-            )
-        else:
-            # ฉากไม่มีสิ่งมีชีวิต: ไม่ใช้คำว่า anatomy/expression/character ที่ชวนให้เติมหน้าตา
-            identity_instruction = (
-                "SUBJECT MUST MATCH EXACTLY: "
-                + "; ".join(identities)
-                + ". Preserve the same shape, proportions, base colors, "
-                  "markings, and distinctive features. Only position, "
-                  "camera angle, and environment may change as the scene requires."
-            )
+        identity_instruction = (
+            "IDENTITY: " + "; ".join(identities)
+            + ". Preserve exact species, shape, anatomy, proportions, colors and markings."
+        )
     char_ids = scene_characters(scene)
-    char_instruction = character_instruction(char_ids, normalize_placement(scene.get("placement"), scene.get("id", 1)))
-    # v3.6: ไม่ส่งบทพากย์ (narration) เข้าโมเดลภาพ เพราะ T1 พบว่าโมเดลเอาบทมาเขียนเป็นตัวหนังสือในภาพ
-    # image_prompt บรรยายฉากครบในตัวอยู่แล้ว
-    # ลำดับ: ฉาก -> identity -> มุมกล้อง -> สไตล์ (FLUX ให้น้ำหนักข้อความช่วงต้น)
-    parts = [style_for(has_living), f"Scene: {scene_desc}.", char_instruction, identity_instruction, shot]
-    prompt = re.sub(r"\s+", " ", " ".join(p for p in parts if p)).strip()
-    # เพดานความยาว prompt ภาพ (FLUX บน Cloudflare รับได้ราว 2048 ตัวอักษร) -> ตัดมุมกล้อง (ไม่บังคับ) ก่อน
-    if len(prompt) > MAX_PROMPT_CHARS and shot:
-        prompt = re.sub(r"\s+", " ", " ".join(p for p in parts[:-1] if p)).strip()  # ตัดเฉพาะมุมกล้อง (ตัวสุดท้าย)
+    char_instruction = character_instruction(
+        char_ids, normalize_placement(scene.get("placement"), scene.get("id", 1))
+    )
+    style = style_for(has_living)
+    angle = str(scene.get("camera_angle", "medium")).strip().lower()
+    camera_instruction = CAMERA_GUIDANCE.get(angle, CAMERA_GUIDANCE["medium"])
+    mood = strip_cute_words(str(scene.get("color_mood", "")).strip())
+    continuity = strip_cute_words(str(scene.get("visual_continuity", "")).strip())
+    character_action = strip_cute_words(str(scene.get("character_action", "")).strip()) if char_ids else ""
+    # Keep generated mood and continuity concise; these are visual cues, not permission to add new facts.
+    visual_guidance = " ".join(x for x in [
+        camera_instruction,
+        f"Color mood: {mood}." if mood else "",
+        f"Continuity: {continuity}." if continuity else "",
+        f"Character action: {character_action}." if character_action else "",
+    ] if x)
+
+    # Scene, identity, character references and style are retained; camera guidance is optional.
+    fixed_parts = [char_instruction, identity_instruction, style, visual_guidance]
+    fixed_len = len(" ".join(x for x in fixed_parts if x))
+    scene_prefix, scene_suffix = "Scene: ", ". "
+    available_scene = MAX_PROMPT_CHARS - fixed_len - len(scene_prefix) - len(scene_suffix)
+    if available_scene < 80:
+        print(
+            f"WARNING: prompt ฉาก {scene.get('id')} มีคำสั่งคงที่ {fixed_len} ตัวอักษร "
+            f"เหลือพื้นที่ฉากเพียง {max(0, available_scene)} ตัวอักษร"
+        )
+        available_scene = max(0, available_scene)
+    if len(scene_desc) > available_scene:
+        shortened = scene_desc[:available_scene].rsplit(" ", 1)[0].rstrip(" ,;:-")
+        if shortened:
+            scene_desc = shortened
+        print(
+            f"WARNING: image_prompt ฉาก {scene.get('id')} ถูกย่อคำบรรยายฉาก "
+            f"เพื่อรักษาคำสั่งตัวละครและสไตล์ (เพดาน {MAX_PROMPT_CHARS} ตัวอักษร)"
+        )
+
+    parts = [f"{scene_prefix}{scene_desc}{scene_suffix}", char_instruction, identity_instruction, style, visual_guidance]
+    prompt = re.sub(r"\\s+", " ", " ".join(part for part in parts if part)).strip()
+    if len(prompt) + len(shot) + 1 <= MAX_PROMPT_CHARS:
+        prompt = f"{prompt} {shot}".strip()
     if len(prompt) > MAX_PROMPT_CHARS:
-        print(f"WARNING: image prompt ฉาก {scene.get('id')} ยาว {len(prompt)} ตัวอักษร เกิน {MAX_PROMPT_CHARS} ผู้ให้บริการภาพอาจตัดท้ายข้อความ")
+        print(
+            f"WARNING: prompt ฉาก {scene.get('id')} ยาว {len(prompt)} ตัวอักษร "
+            f"เกิน {MAX_PROMPT_CHARS}; ตรวจ output/images/prompt_NN.txt"
+        )
     return prompt

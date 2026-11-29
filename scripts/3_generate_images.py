@@ -6,11 +6,11 @@ v4.4: ใช้โมเดลเดียวคือ Cloudflare Workers AI FLU
   - ถ้า klein ล้มเหลวจริง (429 ซ้ำจนหมดรอบ, 401/403/404 หรือ error ซ้ำทุกรอบ) การรันจะล้มทันที ไม่มีคลิปของวันนั้น
     (หัวข้อจะไม่ถูกบันทึกเป็นใช้แล้ว) จึงให้ retry หลายรอบและรอ 429 นานขึ้นเพื่อให้ทนกว่าเดิม
 
-v4.7: ตัวละครประจำคลิป (OZONE + ORBI) ส่งเป็นภาพอ้างอิง input_image_0..N (multipart) เฉพาะฉากที่ระบุ characters ใน script.json
+v5.8: ใช้ camera_angle / color_mood / visual_continuity / character_action จาก script.json เพื่อสร้างภาพที่มีความต่อเนื่องและมุมกล้องตามเนื้อหา\nv4.7: ตัวละครประจำคลิป (OZONE + ORBI) ส่งเป็นภาพอ้างอิง input_image_0..N (multipart) เฉพาะฉากที่ระบุ characters ใน script.json
   - เตรียมภาพอ้างอิงตอนรัน: ตัดขอบโปร่งใส -> แปะบนพื้น CHAR_REF_BG -> ย่อ/ขยายให้ด้านยาวสุด = CHAR_REF_MAX_SIDE (เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512)
   - ถ้า Cloudflare ปฏิเสธเพราะภาพอ้างอิง (HTTP 400/422) หยุดการรันพร้อมข้อความชัดเจน ไม่ถอยไปวาดแบบไม่มีภาพอ้างอิงเงียบๆ
   - บันทึก prompt ที่ส่งจริงไว้ที่ output/images/prompt_NN.txt เพื่อตรวจย้อนหลัง
-  - ตัวแปร env: CHARACTERS_ENABLED (1), CHAR_REF_MAX_SIDE (480), CHAR_REF_BG (white | cream | black)
+  - ตัวแปร env: CHARACTERS_ENABLED (1), CHAR_REF_MAX_SIDE (511), CHAR_REF_BG (cream | white | black)
 
 โหมดทดสอบ: python scripts/3_generate_images.py --test   (สร้างแค่ 2 ฉาก คือฉากแรกกับฉากกลาง โดยไม่ทับ script.json)
 Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (จำเป็น ถ้าไม่มีจะหยุดทันที)
@@ -51,8 +51,8 @@ RATE_LIMIT_WAIT_CAP = 300
 RETRY_BACKOFF = 4  # วินาที x เลขรอบ (สูงสุด 30)
 
 # v4.7: ภาพอ้างอิงตัวละคร
-CHAR_REF_MAX_SIDE = max(64, min(511, int(os.getenv("CHAR_REF_MAX_SIDE", "480"))))  # ต้องน้อยกว่า 512
-CHAR_REF_BG = os.getenv("CHAR_REF_BG", "white").strip().lower()
+CHAR_REF_MAX_SIDE = max(64, min(511, int(os.getenv("CHAR_REF_MAX_SIDE", "511"))))  # ต้องน้อยกว่า 512
+CHAR_REF_BG = os.getenv("CHAR_REF_BG", "cream").strip().lower()
 _BG_COLORS = {"white": (255, 255, 255), "cream": (250, 244, 232), "black": (0, 0, 0)}
 _REF_CACHE: dict[str, bytes] = {}
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -198,6 +198,8 @@ def select_scenes(data: dict, test: bool) -> list[dict]:
     scenes = data["scenes"]
     if not test:
         return scenes
+    if len(scenes) < 2:
+        sys.exit("โหมดทดสอบภาพต้องมีอย่างน้อย 2 ฉากใน output/script.json เพื่อสร้างภาพทดสอบ 2 ฉาก")
     # v3.9: ใช้ฉากเดียวกับที่ขั้น 2 สร้างเสียงทดสอบไว้ (output/test_scenes.json) เพื่อให้ขั้น 4 เรนเดอร์ตัวอย่างได้
     # ถ้าไม่มีไฟล์นั้น ใช้ตรรกะเดิม (ฉากแรก + ฉากกลาง)
     chosen = []
@@ -208,10 +210,12 @@ def select_scenes(data: dict, test: bool) -> list[dict]:
             chosen = [s for s in scenes if int(s["id"]) in ids]
         except Exception as e:
             print(f"WARNING: อ่าน test_scenes.json ไม่ได้ ({e}) -> ใช้ฉากแรก+ฉากกลาง")
-    if not chosen:
+    if len(chosen) != 2:
         chosen = [scenes[0]] if len(scenes) < 2 else [scenes[0], scenes[len(scenes) // 2]]
-    print(f"[โหมดทดสอบภาพ] ฉากที่ใช้: {[s['id'] for s in chosen]}")
-    return chosen
+    if len(chosen) == 2 and chosen[0] is chosen[1]:
+        chosen = [scenes[0], scenes[len(scenes) // 2]] if len(scenes) > 1 else chosen
+    print(f"[โหมดทดสอบภาพ] ฉากที่ใช้ (สูงสุด 2 ฉาก): {[s['id'] for s in chosen]}")
+    return chosen[:2]
 
 
 def main():

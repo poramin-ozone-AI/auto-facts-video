@@ -10,7 +10,6 @@ import subprocess
 import sys
 
 import subtitles
-from video_effects import motion_plan, zoompan_filter, transition_filter
 
 OUT = pathlib.Path("output")
 TMP = OUT / "tmp_clips"
@@ -82,7 +81,7 @@ def validate_subtitle_paths(scenes: list[dict], ass_paths: dict[int, pathlib.Pat
         )
 
 
-def render_scene_clip(scene: dict, idx: int, clip_path: pathlib.Path, ass_path: pathlib.Path = None, is_first: bool = False, is_last: bool = False):
+def render_scene_clip(scene: dict, idx: int, clip_path: pathlib.Path, ass_path: pathlib.Path = None):
     img_path = pathlib.Path(scene["image"])
     aud_path = pathlib.Path(scene["audio"])
     if not img_path.exists():
@@ -92,11 +91,9 @@ def render_scene_clip(scene: dict, idx: int, clip_path: pathlib.Path, ass_path: 
 
     dur = float(scene["duration"])
     frames = max(1, int(round(dur * FPS)))
-    # v5.4: เคลื่อนภาพอย่างนุ่มนวล; ใช้แผนที่ความลึกเฉพาะเมื่อมีไฟล์ที่ตรวจสอบได้
-    plan = motion_plan(scene, img_path, dur)
-    motion = zoompan_filter(plan, dur)
-    edge = transition_filter(dur, is_first, is_last)
-    print(f"  การเคลื่อนไหวภาพ: {plan['mode']} | {frames} เฟรม" + (" | + ซับ" if ass_path else ""))
+    # ภาพนิ่ง ไม่ซูม (v4.3 เป็นต้นไป)
+    base_vf = f"scale={W}:{H}:flags=lanczos"
+    print(f"  ภาพนิ่ง | {frames} เฟรม" + (" | + ซับ" if ass_path else ""))
 
     def run(vf: str):
         cmd = [
@@ -111,20 +108,11 @@ def render_scene_clip(scene: dict, idx: int, clip_path: pathlib.Path, ass_path: 
     if ass_path:
         try:
             # เบิร์นซับลงบนภาพนิ่ง (ซับอยู่กับที่)
-            filters = [motion]
-            if edge:
-                filters.append(edge)
-            filters.append(f"ass=filename='{ass_path.as_posix()}'")
-            filters.append("format=yuv420p")
-            run(",".join(filters))
+            run(f"{base_vf},ass=filename='{ass_path.as_posix()}',format=yuv420p")
             return
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"เบิร์นซับฉาก {scene['id']} ไม่สำเร็จ") from e
-    filters = [motion]
-    if edge:
-        filters.append(edge)
-    filters.append("format=yuv420p")
-    run(",".join(filters))
+    run(f"{base_vf},format=yuv420p")
 
 
 def load_test_scenes(data: dict) -> list[dict]:
@@ -181,7 +169,6 @@ def main():
             render_scene_clip(
                 scene, idx - 1, clip,
                 ass_paths.get(int(scene["id"])) if use_subtitles else None,
-                is_first=(idx == 1), is_last=(idx == len(scenes)),
             )
 
     if ass_paths:

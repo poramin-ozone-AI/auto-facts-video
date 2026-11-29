@@ -10,11 +10,11 @@
   SUBTITLES_ENABLED (1)          เปิด/ปิดซับทั้งหมด
   SUBTITLE_KEYWORDS_ENABLED (1)  เปิด/ปิดสีเหลืองคำสำคัญ (ปิด = ไม่ขอ keywords จาก AI ด้วย)
   SUBTITLE_FONT (Loma)           ชื่อฟอนต์ไทยที่ติดตั้งในเครื่อง (workflow ติดตั้ง fonts-thai-tlwg)
-  SUBTITLE_FONT_SIZE (96)        ขนาดตัวอักษร (หน่วยพิกเซลบนวิดีโอ 1080x1920)
-  SUBTITLE_MAX_CHARS (22)        จำนวนตัวอักษรสูงสุดต่อท่อน (บรรทัดเดียว)
+  SUBTITLE_FONT_SIZE (124)        ขนาดตัวอักษร (หน่วยพิกเซลบนวิดีโอ 1080x1920)
+  SUBTITLE_MAX_CHARS (17)        จำนวนตัวอักษรสูงสุดต่อท่อน (บรรทัดเดียว)
   SUBTITLE_MARGIN_BOTTOM (345)   ระยะจากขอบล่าง (พิกเซล; 345 ~ 18% ของความสูง 1920 เลี่ยงปุ่ม Shorts/TikTok)
   SUBTITLE_MARGIN_SIDE (90)      ระยะขอบซ้าย/ขวา
-  SUBTITLE_OUTLINE (5)           ความหนาขอบดำ
+  SUBTITLE_OUTLINE (6)           ความหนาขอบดำ
   SUBTITLE_HIGHLIGHT_COLOR (#FFD93B)  สีคำสำคัญ (hex RRGGBB)
   SUBTITLE_SNAP (1)              (v5.3) ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (0 = ใช้สัดส่วนตัวอักษรล้วน)
   SUBTITLE_SNAP_WINDOW (0.8)     ขยับได้ไกลสุดกี่วินาทีจากเวลาตามสัดส่วน
@@ -33,11 +33,11 @@ W, H = 1080, 1920
 ENABLED = os.getenv("SUBTITLES_ENABLED", "1") != "0"
 KEYWORDS_ENABLED = ENABLED and os.getenv("SUBTITLE_KEYWORDS_ENABLED", "1") != "0"
 FONT = os.getenv("SUBTITLE_FONT", "Loma")
-FONT_SIZE = int(os.getenv("SUBTITLE_FONT_SIZE", "96"))
-MAX_CHARS = max(8, int(os.getenv("SUBTITLE_MAX_CHARS", "22")))
+FONT_SIZE = int(os.getenv("SUBTITLE_FONT_SIZE", "124"))
+MAX_CHARS = max(8, int(os.getenv("SUBTITLE_MAX_CHARS", "17")))
 MARGIN_BOTTOM = int(os.getenv("SUBTITLE_MARGIN_BOTTOM", "345"))
 MARGIN_SIDE = int(os.getenv("SUBTITLE_MARGIN_SIDE", "90"))
-OUTLINE = int(os.getenv("SUBTITLE_OUTLINE", "5"))
+OUTLINE = int(os.getenv("SUBTITLE_OUTLINE", "6"))
 HIGHLIGHT_COLOR = os.getenv("SUBTITLE_HIGHLIGHT_COLOR", "#FFD93B")
 TAIL_PAD = float(os.getenv("AUDIO_TAIL_PAD", "0.2"))  # ความเงียบท้ายเสียงแต่ละฉาก (ต้องตรงกับขั้น 2)
 # v5.3: ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงในไฟล์เสียง (ffmpeg silencedetect)
