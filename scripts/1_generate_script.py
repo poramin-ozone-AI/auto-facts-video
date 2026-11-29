@@ -52,6 +52,9 @@ GROQ_MAX_TOKENS = int(os.getenv("GROQ_MAX_TOKENS", "6000"))
 SCENE_MIN_COUNT = max(2, int(os.getenv("SCENE_MIN_COUNT", "8")))
 SCENE_MAX_COUNT = max(SCENE_MIN_COUNT, int(os.getenv("SCENE_MAX_COUNT", "12")))
 
+# รายการ camera_angle ที่อนุญาต ใช้ร่วมกันทั้ง Prompt/Validator
+VALID_ANGLES = {"wide_establishing", "medium", "close_up", "macro", "top_down", "low_angle", "side_profile", "over_shoulder", "three_quarter"}
+
 KEYWORD_MAX_CHARS = 12
 KEYWORD_STOPWORDS = {"และ", "แต่", "ที่", "ซึ่ง", "เพราะ", "หรือ", "ก็", "จึง", "เมื่อ", "ใน", "ของ", "คือ", "เป็น", "มี", "จะ", "ได้", "ไม่"}
 
@@ -211,12 +214,49 @@ PROMPT = """คุณเป็นนักเขียนบทคลิปส�
 
 
 class NonRetryable(Exception):
-    """ข้อผิดพลาดที่ลองซ้ำกับโมเดลเดิมไม่ช่วย (429, 400, 403, 404) -> ข้ามไปตัวถัดไปทันที"""
+    """ข้อผิดพลาดถาวรที่ลองซ้ำกับโมเดลเดิมไม่ช่วย (400, 401, 403, 404)"""
+
+
+class RateLimited(Exception):
+    """HTTP 429: รอเวลาที่ผู้ให้บริการแจ้งก่อนลองโมเดลเดิมอีกครั้ง"""
+
+    def __init__(self, message: str, wait_seconds: float = 15.0):
+        super().__init__(message)
+        self.wait_seconds = max(1.0, wait_seconds)
+
+
+def rate_limit_wait(r: requests.Response) -> float:
+    """อ่านเวลารอจาก Retry-After หรือข้อความ error ของผู้ให้บริการ"""
+    retry_after = r.headers.get("Retry-After", "")
+    try:
+        if retry_after:
+            return max(1.0, float(retry_after))
+    except (TypeError, ValueError):
+        pass
+
+    # Groq มักแจ้งรูปแบบ 'Please try again in 15.1875s'
+    try:
+        payload = r.json()
+        message = str(payload.get("error", {}).get("message", ""))
+    except (ValueError, AttributeError):
+        message = ""
+
+    match = re.search(r"try again in\s*([0-9]+(?:\.[0-9]+)?)\s*s", message, re.I)
+    if match:
+        return max(1.0, float(match.group(1)))
+
+    # รองรับข้อความจากผู้ให้บริการที่ใช้คำว่า retry/reset
+    match = re.search(r"(?:retry|reset).*?([0-9]+(?:\.[0-9]+)?)\s*s", message, re.I)
+    if match:
+        return max(1.0, float(match.group(1)))
+    return 15.0
 
 
 def check_status(tag: str, r: requests.Response):
     print(f"[{tag}] HTTP {r.status_code}")
-    if r.status_code in (400, 401, 403, 404, 429):
+    if r.status_code == 429:
+        raise RateLimited(f"HTTP 429: {r.text[:300]}", rate_limit_wait(r))
+    if r.status_code in (400, 401, 403, 404):
         raise NonRetryable(f"HTTP {r.status_code}: {r.text[:300]}")
     r.raise_for_status()
 
@@ -355,7 +395,6 @@ def check_identities(scenes: list) -> list[str]:
     seen: dict[str, tuple[int, str]] = {}
     if len(scenes) < SCENE_MIN_COUNT or len(scenes) > SCENE_MAX_COUNT:
         errs.append(f"จำนวนฉาก {len(scenes)} ไม่อยู่ในช่วงที่ตั้งไว้ {SCENE_MIN_COUNT}–{SCENE_MAX_COUNT} ฉาก; เพิ่ม/ลดเฉพาะฉากที่มีคุณค่าต่อการเล่า")
-    valid_angles = {"wide_establishing", "medium", "close_up", "macro", "top_down", "low_angle", "side_profile", "over_shoulder", "three_quarter"}
     for i, s in enumerate(scenes, 1):
         if not isinstance(s, dict):
             continue
@@ -482,7 +521,7 @@ def validate(d: dict, used_topics: list[str]) -> list[str]:
         if not str(s.get("narration", "")).strip():
             errs.append(f"ฉาก {i}: narration ว่าง")
         angle = str(s.get("camera_angle", "")).strip().lower()
-        if angle not in valid_angles:
+        if angle not in VALID_ANGLES:
             print(f"WARNING: ฉาก {i}: camera_angle ไม่ถูกต้อง/ไม่มี -> ใช้ medium")
             s["camera_angle"] = "medium"
         for field, fallback in (("color_mood", "warm cream and mint pastel"), ("visual_continuity", "Maintain continuity with the established subject and setting"), ("character_action", "")):
@@ -611,6 +650,13 @@ def main():
                     return
                 last_errs = errs
                 print(f"[{name}:{model}] รอบ {attempt}: บทไม่ผ่านการตรวจ -> {errs}")
+            except RateLimited as e:
+                if attempt < 3:
+                    print(f"[{name}:{model}] ติด Rate Limit -> รอ {e.wait_seconds:.1f} วินาทีแล้วลองใหม่")
+                    time.sleep(e.wait_seconds)
+                    continue
+                print(f"[{name}:{model}] ติด Rate Limit ครบจำนวนครั้ง -> ลองตัวถัดไป")
+                break
             except NonRetryable as e:
                 print(f"[{name}:{model}] ใช้ไม่ได้ ข้ามไปตัวถัดไป -> {e}")
                 break
