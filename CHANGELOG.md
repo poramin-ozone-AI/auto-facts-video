@@ -1,3 +1,20 @@
+# v6.3.2 (2026-11-30) — Resume After Failure & Housekeeping
+
+**ระบบทำต่อจากรอบที่ล้ม (ผู้ใช้อนุมัติให้คงไว้และบันทึกในเอกสาร)**
+- เพิ่ม `scripts/wip.py` (`decide` / `mark`): เก็บบท เสียง ภาพ และสถานะ (`output/wip/`) ใน GitHub Actions cache เมื่อรันล้ม; รอบถัดไปดึงกลับมาทำต่อ ข้ามงานที่เสร็จแล้ว (ตั้ง `RESUME_FROM_WIP=1` ให้ขั้น 1–3)
+- เงื่อนไขทำต่อ: รอบก่อนล้ม, `script.json` ใช้ได้, ไม่เก่าเกิน `RESUME_MAX_HOURS` (36), ทำต่อไม่เกิน `RESUME_MAX_ATTEMPTS` (3) ครั้ง, ไม่มีธง `output/wip/discard` (ขั้น 2 ตั้งเมื่อความยาวเสียงนอกขอบเขต)
+- workflow เพิ่มขั้น "Restore unfinished work", "Decide resume or fresh start", "Mark resume state", "Save unfinished work to cache"; โหมดทดสอบไม่ใช้ระบบนี้
+- เพิ่ม `tests/test_v632_wip.py` 17 เคส (เก่าเกิน 36 ชม., ครบ 3 ครั้ง, ธง discard, สถานะ done, script ใช้ไม่ได้, ไม่ลบ `topics_history.txt`, รอบ fail→resume ซ้ำ ฯลฯ) รวมทั้งหมด 39 เคส ไม่เรียก API จริง
+
+**แก้เอกสาร/workflow**
+- README: เพิ่มแถว `wip.py` ในตาราง Pipeline, ตัวแปร `RESUME_*` และหัวข้อ "ทำต่อจากรอบที่ล้ม", แก้ข้อจำกัดที่ล้าสมัย (v6.1 → v6.3.x), แก้ข้อความอ้างถึง `docs/` ที่ไม่มีใน repo, ตัดสัดส่วน 50/30/15/5 ที่ซ้ำกันสองจุด
+- workflow: Artifact `debug-or-test-…` อัปโหลด `output/images/prompt_*.txt` ด้วย (README สั่งให้เปิดไฟล์นี้)
+- ลงทะเบียนตัวแปรที่เดิมมีเฉพาะในโค้ดไว้ใน workflow/README ด้วยค่าเดียวกับค่าเริ่มต้น (พฤติกรรมไม่เปลี่ยน): `GEMINI_MAX_OUTPUT_TOKENS`, `GROQ_MAX_TOKENS`, `IMAGE_PROMPT_MAX_CHARS`, `GEMINI_TTS_FALLBACK_MODELS`, `SUBTITLE_SILENCE_DB`, `SUBTITLE_OUTLINE`
+- ลบฟังก์ชัน `todays_category()` ที่ไม่มีที่เรียกใช้ (ใช้ `todays_content_plan()` แทน)
+- `requirements.txt` จำกัดเวอร์ชันหลัก (`<3`, `<8`, `<6`, `<13`) กันอัปเกรดข้ามรุ่นใหญ่
+- ZIP ไม่รวม `ARCHIVE_*.md` อีกต่อไป (เป็นเอกสารอ้างอิงเก่า ไม่ได้อยู่ใน repo); อัปเดต `PROJECT_SPEC.md` ให้ตรง v6.3.2
+- ไม่เปลี่ยนโมเดล/provider, prompt, ภาพ, เสียง, ซับ, การเรนเดอร์ หรือ QC
+
 # v6.3 (2026-11-29) — Image Prompt & Aspect-Ratio Refinement
 
 ## v6.3.1 — Scene pacing prompt refinement (2026-11-29)
@@ -63,7 +80,7 @@
 - `6_quality_check.py`: เพิ่ม **คำเตือนเท่านั้น** (ไม่ทำให้ล้ม) เมื่อความยาว > 180 วินาที หรือความดังเสียงห่างจาก -14 LUFS เกิน 2 LU (ข้ามในโหมดทดสอบ)
 
 **เอกสาร/ทดสอบ**
-- README เขียนใหม่ให้สั้น; ประวัติ README เดิมและ CHANGELOG รุ่น v5.8 ลงไปย้ายไป `docs/`
+- README เขียนใหม่ให้สั้น; ประวัติ README เดิมและ CHANGELOG รุ่น v5.8 ลงไปย้ายไปโฟลเดอร์เอกสารนอก repo (ไม่ commit)
 - เพิ่ม `tests/test_v61.py` (6 เคส, ออฟไลน์): ขนาดพรอมต์ ความครบของกฎที่ Validator พึ่งพา หัวข้อซ้ำใกล้เคียง และการยุบช่องว่างใน prompt ภาพ (รวมกับ test_v60_hook เป็น 12 เคส)
 
 # v6.0 (2026-11-29) — Dynamic Hook & Discovery Storytelling
