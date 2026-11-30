@@ -58,6 +58,8 @@ jobs:
       SUBTITLE_HIGHLIGHT_COLOR: "#FFD93B"
       SUBTITLE_SNAP: "1"                # v5.3: ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (0 = ใช้สัดส่วนตัวอักษรล้วน)
       SUBTITLE_SNAP_WINDOW: "0.8"       # วินาที ขยับได้ไกลสุดจากเวลาเดิม
+      RESUME_MAX_HOURS: "36"            # v6.3.2: ทำต่อจากรอบที่ล้มได้ถ้างานค้างไม่เก่าเกินกี่ชั่วโมง (เก่ากว่านี้เริ่มบทใหม่)
+      RESUME_MAX_ATTEMPTS: "3"          # v6.3.2: ทำต่อได้กี่ครั้งกับบทเดิม (ครบแล้วยังล้ม = ทิ้งบทนั้น เริ่มบทใหม่)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,6 +82,28 @@ jobs:
           key: topics-history-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             topics-history-
+
+      # v6.3.2: ทำต่อจากรอบที่ล้ม — ดึงงานค้าง (บท/เสียง/ภาพ) จาก Actions cache แล้วให้ wip.py ตัดสินใจว่าจะทำต่อหรือเริ่มใหม่
+      # โหมดทดสอบ (test_mode) ไม่ใช้ระบบนี้
+      - name: Restore unfinished work (resume after failure)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.test_mode != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            output/script.json
+            output/post_info.txt
+            output/audio
+            output/images
+            output/wip
+            !output/images/raw_*.png
+          key: wip-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            wip-
+
+      - name: Decide resume or fresh start
+        id: wip_decide
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.test_mode != 'true' }}
+        run: python scripts/wip.py decide
 
       - name: 0) Check model names (เตือนอย่างเดียว ไม่ทำให้ล้ม)
         continue-on-error: true
@@ -155,3 +179,23 @@ jobs:
             output/subs/*.ass
           retention-days: 7
           if-no-files-found: ignore
+
+      # v6.3.2: บันทึกสถานะท้ายงาน — ล้ม = เก็บงานค้างไว้ทำต่อรอบหน้า, สำเร็จ = ล้างงานค้าง
+      # ทำเฉพาะเมื่อขั้น decide ทำงานแล้ว (กันรอบที่ล้มก่อนถึงขั้นนั้นไปทับงานค้างเดิมใน cache)
+      - name: Mark resume state
+        if: ${{ always() && steps.wip_decide.outcome == 'success' }}
+        run: python scripts/wip.py mark --result "${{ job.status }}"
+
+      - name: Save unfinished work to cache
+        if: ${{ always() && steps.wip_decide.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            output/script.json
+            output/post_info.txt
+            output/audio
+            output/images
+            output/wip
+            !output/images/raw_*.png
+          key: wip-${{ github.run_id }}-${{ github.run_attempt }}
