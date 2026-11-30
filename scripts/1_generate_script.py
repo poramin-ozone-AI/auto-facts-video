@@ -8,11 +8,13 @@ Secrets: GEMINI_API_KEY (จำเป็น), GROQ_API_KEY (แนะนำเ�
   - GROQ_MODEL              (ค่าเริ่มต้น: openai/gpt-oss-120b)
   - CHARACTERS_ENABLED      (ค่าเริ่มต้น: 1; v4.7) เปิด/ปิดตัวละครประจำคลิป OZONE + ORBI (ปิด = ไม่ขอฟิลด์ characters และไม่ส่งภาพอ้างอิง)
   - จำนวนฉาก: 8–12 ฉากเป็นแนวทางทั่วไป ไม่ใช่โควตา; ปรับตามเนื้อหาและเวลาพากย์จริง รวมฉากเมื่อภาพเดียวสื่อได้ครบ และแยกเมื่อมีประเด็น/ภาพใหม่ที่จำเป็น
-  - SIMILAR_TOPIC_RATIO   (ค่าเริ่มต้น: 0.75; v6.1) ความคล้ายหัวข้อ (0-1) ที่ถือว่าซ้ำกับหัวข้อเก่า
-  - HOOK_MAX_CHARS        (ค่าเริ่มต้น: 80; v6.0) ความยาวสูงสุดของ HOOK ทั้งหมด ไม่ว่าจะใช้วลีขึ้นต้นหรือไม่
+  - HOOK_MAX_CHARS        (ค่าเริ่มต้น: 60; v6.5) ความยาวสูงสุดของ HOOK ที่บอกใน prompt (ไม่มีการตรวจบังคับด้าน HOOK)
   - IMAGE_DETAIL_LEVEL      (ค่าเริ่มต้น: standard; ใช้ rich ถ้าต้องการรายละเอียดมากขึ้น) กำหนดความละเอียดของ image_prompt และสไตล์ภาพ
   - SUBTITLES_ENABLED / SUBTITLE_KEYWORDS_ENABLED  (ค่าเริ่มต้น 1/1; ปิดอย่างใดอย่างหนึ่ง = ไม่ขอ keywords สำหรับซับสีเหลืองจาก AI)
   - GEMINI_MAX_OUTPUT_TOKENS / GROQ_MAX_TOKENS  (ค่าเริ่มต้น: 16384 / 6000) เพดานโทเคนคำตอบ กัน JSON ถูกตัด
+
+v6.4: คุมคุณภาพด้วย Prompt; ตรวจซ้ำเฉพาะหัวข้อกับประวัติ 60 เรื่องล่าสุดและขอ AI เปลี่ยนหัวข้อเมื่อซ้ำ
+  ไม่ตรวจ/ไม่บล็อกคุณภาพด้านอื่น ผู้ใช้ตรวจคลิปเองก่อนโพสต์
 
 หมายเหตุ: สคริปต์นี้ไม่บันทึกหัวข้อลง topics_history.txt อีกต่อไป
 ระบบจะบันทึกหลังเรนเดอร์คลิปสำเร็จแล้วเท่านั้น (scripts/5_save_history.py)
@@ -28,8 +30,8 @@ import time
 import requests
 
 from style import (
-    CHARACTERS, CHARACTERS_ENABLED, PLACEMENTS, BOTTOM_RIGHT_RE, normalize_placement, IMAGE_DETAIL_LEVEL, coerce_bool, extract_identities, has_face_words,
-    normalize_characters, raw_character_items, strip_identity,
+    CHARACTERS, CHARACTERS_ENABLED, normalize_placement, IMAGE_DETAIL_LEVEL, coerce_bool, extract_identities,
+    normalize_characters,
 )
 from subtitles import KEYWORDS_ENABLED
 
@@ -46,14 +48,14 @@ GEMINI_FALLBACKS = [
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 # ความยาวบทพากย์ไม่มีเกณฑ์ตัวอักษรตายตัว; ควบคุมระยะเวลาจริงหลังสร้างเสียงในขั้น 2
-HOOK_MAX_CHARS = int(os.getenv("HOOK_MAX_CHARS", "80"))  # v6.0: ความยาวสูงสุดของ HOOK ทั้งหมด
+HOOK_MAX_CHARS = int(os.getenv("HOOK_MAX_CHARS", "60"))  # v6.5: ความยาวสูงสุดของ HOOK ทั้งหมด
 # เพดานโทเคนคำตอบ (v3.8: image_prompt ยาวขึ้น) Gemini นับโทเคนที่ "คิด" รวมด้วย จึงตั้งสูงไว้ก่อน
 GEMINI_MAX_OUTPUT_TOKENS = int(os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "16384"))
 # Groq ฟรีจำกัดโทเคน/นาทีต่ำ (~8K รวม prompt) จึงไม่ยกเพดานเกิน 6000 โดยอัตโนมัติ
 GROQ_MAX_TOKENS = int(os.getenv("GROQ_MAX_TOKENS", "6000"))
 # v5.9: จำนวนฉากเป็นแนวทาง ไม่ใช่เงื่อนไขตัดสินบท; คง env เดิมไว้เพื่อความเข้ากันได้
 
-# รายการ camera_angle ที่อนุญาต ใช้ร่วมกันทั้ง Prompt/Validator
+# รายการ camera_angle ที่อนุญาตสำหรับ Prompt และค่าเริ่มต้นเมื่อข้อมูลผิดรูปแบบ
 VALID_ANGLES = {"wide_establishing", "medium", "close_up", "macro", "top_down", "low_angle", "side_profile", "over_shoulder", "three_quarter"}
 
 KEYWORD_MAX_CHARS = 12
@@ -125,7 +127,7 @@ def image_rules() -> str:
         detail = "- ใช้องค์ประกอบเท่าที่จำเป็น เพิ่มฉากหลัง/รายละเอียดประกอบเมื่อช่วยให้เข้าใจเรื่อง\n"
     tail = (
         "- สิ่งเดิมที่ปรากฏหลายฉากให้ใส่บรรทัดแยกท้าย image_prompt: `IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]` ขึ้นต้นด้วยชนิด/ชื่อเฉพาะที่ชัด "
-        "(ไม่ใช่คำกว้างอย่าง bird) ยาวอย่างน้อย 25 ตัวอักษร ตามด้วยสี ลวดลาย สัดส่วน จุดเด่น แล้วคัดลอกคำต่อคำทุกฉาก "
+        "(ไม่ใช่คำกว้างอย่าง bird) ตามด้วยสี ลวดลาย สัดส่วน จุดเด่น แล้วคัดลอกคำต่อคำทุกฉาก "
         "เปลี่ยนได้เฉพาะท่าทาง กิจกรรม มุมกล้อง สภาพแวดล้อม; สิ่งใหม่ใช้ lock ใหม่; ใช้กับกลุ่มคน/สัตว์ได้; "
         "ของไม่มีชีวิตบรรยายเฉพาะรูปทรง สี วัสดุ ลวดลาย; แต่ละฉากบรรยายครบในตัว ห้ามใช้ \"same as previous image\"\n"
         "- ห้ามมีตัวหนังสือ ตัวเลข เครื่องหมายคำพูด หรือบอลลูนคำพูดในภาพ; ป้าย ใบเรือ โล่ และผนังเป็นพื้นผิวเปล่า"
@@ -192,7 +194,7 @@ def todays_content_plan(today=None) -> dict:
 
 PROMPT = """คุณเป็นนักเขียนบทคลิปสั้นภาษาไทยแนว "ความรู้แปลกๆ ที่คนส่วนใหญ่ไม่รู้" เล่าแบบนักสำรวจที่พาคนดูค้นพบความลับทีละขั้น เข้าใจง่าย น่าเชื่อถือ
 
-หัวข้อที่ใช้แล้ว (ห้ามซ้ำหรือใกล้เคียง):
+ประวัติ 60 หัวข้อล่าสุด (ห้ามซ้ำหรือเปลี่ยนชื่อ/มุมเล่า):
 {history}
 แผนเนื้อหาประจำรอบ:
 {content_pillar}
@@ -217,11 +219,15 @@ PROMPT = """คุณเป็นนักเขียนบทคลิปส�
 
 โครงเรื่อง:
 - ฉาก 1 = HOOK: เปิดด้วยประเด็นที่ดึงดูดที่สุดทันที ไม่ทักทาย เลือกรูปแบบให้เหมาะกับหัวข้อได้อิสระ (ประโยคบอกเล่า คำถาม ปริศนา ข้อเท็จจริงที่คาดไม่ถึง ความขัดแย้ง การค้นพบ) ไม่บังคับให้ HOOK เป็นคำถามหรือใช้คำขึ้นต้นแบบใดแบบหนึ่ง และไม่ใช้แม่พิมพ์เดิมซ้ำทุกคลิป
-- HOOK สั้น เข้าใจทันที 1–2 ประโยค (~5–10 วินาที) รวมไม่เกิน {hook_max} ตัวอักษร สร้างความสงสัยแต่เก็บกลไก/คำตอบไว้เปิดทีหลัง ต้องอิงข้อเท็จจริงและมีคำตอบในคลิป ห้ามเกินจริง ขู่ หรือถามสิ่งที่หลักฐานตอบไม่ได้
-- ฉาก 2 รับช่วง HOOK ทันทีด้วยคำตอบ เบาะแส หรือบริบท ไม่เกริ่นซ้ำ
+- HOOK จบใน 3–5 วินาที ไม่เกิน {hook_max} ตัวอักษร; เน้นประโยคเดียว
+- เลือกมุมดึงดูดตามเรื่อง (ปริศนา/ขัดแย้ง/ค้นพบ/ผลกระทบ/ประหลาดใจ)
+- สร้าง Curiosity Gap ที่มีคำตอบในคลิป
+- ภาพฉาก 1 สื่อประเด็น HOOK ชัดเจน
+- HOOK ต้องจริง ไม่เกินจริงหรือขู่
+- ฉาก 2 รับช่วง HOOK ทันทีด้วยคำตอบ เบาะแส หรือบริบทใหม่ ไม่เกริ่นซ้ำ
 - เลือกโครงเรื่องตามหัวข้อ: Mystery, Discovery, Cause & Effect, Contrast, Documentary หรือ Hidden Mechanism; ไม่ใช้แม่แบบเดียวทุกคลิป
 - ลำดับเรื่องยืดหยุ่น: เบาะแส → คำอธิบาย/หลักฐาน → มุมมองใหม่ → จุดสำคัญ → Payoff; ไม่บังคับ Big Reveal/หักมุม หากไม่มีให้จบด้วย insight ที่มีคุณค่า
-- ฉาก 2 รับช่วง HOOK ทันที; ฉากกลางต้องต่อยอดกันเป็นเรื่องเดียว ไม่ใช่รายการข้อเท็จจริงแยกส่วน
+- ฉากกลางต้องต่อยอดกันเป็นเรื่องเดียว ไม่ใช่รายการข้อเท็จจริงแยกส่วน
 - อธิบาย What (เกิดอะไร), Why/How (ทำไม/อย่างไร), So what (สำคัญอย่างไร) เท่าที่หลักฐานตอบได้; ศัพท์ยากแปลเป็นไทยง่ายๆ และเปรียบเทียบได้เมื่อมีฐานรองรับ
 - หนึ่งฉาก = หนึ่งประเด็น/ภาพจำหลักที่เพิ่มความเข้าใจ และต้องอธิบายด้วยภาพเดียวกันได้
 - แบ่งตามจังหวะเล่าและข้อมูลใหม่ ไม่ใช่จำนวนประโยค: รวมประโยคที่ใช้ภาพเดียวกันได้; แยกเมื่อเปลี่ยนประเด็น กลไก สถานที่ เวลา หรือจำเป็นต้องใช้ภาพอธิบายต่างกัน
@@ -231,6 +237,7 @@ PROMPT = """คุณเป็นนักเขียนบทคลิปส�
 - ความน่าทึ่งต้องมาจากข้อเท็จจริง ไม่บังคับจุดพีค/cliffhanger/การไต่ระดับสุดขั้ว และไม่ฝืนโยงกับชีวิตประจำวัน
 - ภาษาพากย์เป็นธรรมชาติแบบผู้บรรยายสารคดี มีจังหวะเชื่อมและพัก ไม่อัดข้อมูลหรือเร้าอารมณ์ทุกประโยค
 - ก่อนส่งทบทวน HOOK, ความต่อเนื่อง, ความเข้าใจง่าย, ขอบเขตหลักฐาน, การไม่พูดซ้ำ และตอนจบที่คลี่คลายต้นเรื่อง
+- ระบบไม่ตรวจและไม่ส่งกลับให้แก้ ผู้ใช้ตรวจเองก่อนโพสต์ จึงต้องทำให้ถูกตั้งแต่ครั้งแรก: หัวข้อไม่ซ้ำรายการด้านบน, HOOK ไม่เกิน {hook_max} ตัวอักษร ไม่ทักทาย และเปิดประเด็นชัดเจน, ใช้ชื่อตัวละครตรงตัวและไม่ใส่ IDENTITY LOCK ให้ตัวละคร, hero_center เฉพาะฉาก 1, IDENTITY LOCK เป็นบรรทัดแยกรูป `IDENTITY LOCK: [..]` และคัดลอกเหมือนเดิมทุกฉาก, วัตถุ/ปรากฏการณ์ไม่มีหน้าตา แขนขา
 
 บทพากย์:
 - ความยาวตามเนื้อหา ไม่มีเกณฑ์ตัวอักษร เป้าหมายพูดจริงรวมราว 40–90 วินาที ไม่ตัดข้อเท็จจริงสำคัญเพื่อให้สั้น ไม่ยืดด้วยคำซ้ำ
@@ -351,249 +358,97 @@ def parse(text: str) -> dict:
     return json.loads(cleaned)
 
 
-def norm(t: str) -> str:
-    return re.sub(r"\s+", "", str(t)).lower()
+def normalize_topic(topic: str) -> str:
+    """Normalize topic text for duplicate comparison (case/space/punctuation-insensitive)."""
+    text = str(topic or "").casefold()
+    return re.sub(r"[^\w]", "", text, flags=re.UNICODE)
 
 
 SIMILAR_TOPIC_RATIO = float(os.getenv("SIMILAR_TOPIC_RATIO", "0.75"))
+MAX_DUPLICATE_TOPIC_RETRIES = 2  # ลองเปลี่ยนหัวข้อเพิ่มได้สูงสุด 2 ครั้งต่อ Workflow
 
 
-def similar_topic(a: str, b: str) -> bool:
-    """v6.1: หัวข้อซ้ำแบบตรงตัว, ครอบคลุมกัน (ข้อความสั้นอยู่ในข้อความยาว >= 8 ตัวอักษร) หรือคล้ายกันมาก"""
-    na, nb = norm(a), norm(b)
-    if not na or not nb:
-        return False
-    if na == nb:
-        return True
-    short, long_ = sorted((na, nb), key=len)
-    if len(short) >= 8 and short in long_:
-        return True
-    return difflib.SequenceMatcher(None, na, nb).ratio() >= SIMILAR_TOPIC_RATIO
+def similar_topic(topic: str, used_topics: list[str]) -> str | None:
+    """Return the matching recent topic for exact/near-duplicate titles, else None.
 
-
-GENERIC_IDENTITY_HEADS = {
-    "bird", "animal", "creature", "character", "person", "man", "woman", "child", "boy", "girl",
-    "insect", "bug", "fish", "plant", "tree", "flower", "thing", "object", "mammal", "reptile",
-    "men", "women", "people", "persons", "children", "kids", "humans", "group", "crowd",
-}
-
-
-def identity_head(identity: str) -> str:
-    """ชื่อชนิดช่วงต้นของ identity (ก่อนวงเล็บ/จุลภาค) ตัดคำนำหน้า a/an/the"""
-    head = re.split(r"[(,;:]", identity, maxsplit=1)[0].strip().lower()
-    return re.sub(r"^(a|an|the)\s+", "", head).strip()
-
-
-def is_generic_head(head: str) -> bool:
-    """True ถ้าชื่อชนิดกว้างเกินไป เช่น 'bird', 'small bird', 'bird with colorful feathers'"""
-    words = head.split()
-    if not words:
-        return True
-    if len(words) <= 2 and any(w in GENERIC_IDENTITY_HEADS for w in words):
-        return True
-    return words[0] in GENERIC_IDENTITY_HEADS and len(words) > 1 and words[1] in {"with", "that", "which", "having", "who"}
-
-
-# v4.2: IDENTITY LOCK ของสิ่งไม่มีชีวิตห้ามมีหน้าตา/แขนขา (ถ้าพบ -> ให้ AI เขียนบทใหม่ผ่านระบบ retry เดิม)
-NONLIVING_HEAD_WORDS = {
-    "brain", "cell", "cells", "neuron", "neurons", "molecule", "molecules", "atom", "atoms", "protein", "organ",
-    "heart", "lung", "lungs", "kidney", "liver", "stomach", "moon", "sun", "planet", "star", "cloud", "rock",
-    "crystal", "mineral", "machine", "robot", "tool", "building", "house", "car", "ship", "boat", "cup", "mug",
-    "clock", "book", "key", "gear", "droplet", "drop", "wave", "mountain", "volcano", "tower", "bridge",
-    "map", "bicycle", "bike", "train", "watch", "earth", "comet", "galaxy",
-}
-_NL_ALT = "|".join(sorted((re.escape(w) for w in NONLIVING_HEAD_WORDS), key=len, reverse=True))
-_FACE_ALT = r"(?:eyes?|eyelashes|cheeks?|mouths?|smil\w*|grin\w*|lips|arms?|legs?|faces?|facial)"
-# v4.4: ฉากที่มีสิ่งมีชีวิต (has_living=true) ตัวละครมีหน้าตาได้ แต่ถ้าประโยคเดียวกันผูกหน้าตาเข้ากับวัตถุ -> ปฏิเสธ
-# (heuristic: "<วัตถุ> with ... eyes", "<วัตถุ>'s face", "smiling <วัตถุ>")
-_OBJECT_FACE_RES = [
-    re.compile(rf"\b(?:{_NL_ALT})s?\b(?:\W+\w+){{0,4}}?\W+(?:with|has|have|having|showing)\W+(?:\w+\W+){{0,3}}?{_FACE_ALT}\b", re.I),
-    re.compile(rf"\b(?:{_NL_ALT})s?'s?\s+{_FACE_ALT}\b", re.I),
-    re.compile(rf"\b(?:smiling|grinning|winking|happy|cute)\s+(?:\w+\s+)?(?:{_NL_ALT})s?\b", re.I),
-]
-
-
-def nonliving_with_face(ident: str) -> bool:
-    head_words = set(identity_head(ident).replace("-", " ").split())
-    return bool(head_words & NONLIVING_HEAD_WORDS) and has_face_words(ident)
-
-
-def object_with_face(text: str) -> bool:
-    """ฉากมีสิ่งมีชีวิต: True ถ้าประโยคใดผูกหน้าตา/แขนขาเข้ากับวัตถุไม่มีชีวิต"""
-    for sentence in re.split(r"[.;!?,\n]+", str(text)):  # v4.7: ตัดที่จุลภาคด้วย กัน "moon with craters, eyes wide" ถูกอ่านเป็นดวงจันทร์มีตา
-        if any(rx.search(sentence) for rx in _OBJECT_FACE_RES):
-            return True
-    return False
-
-
-def check_scene_faces(i: int, s: dict, has_living: bool) -> list[str]:
-    """v4.4: ตรวจ image_prompt ทั้งฉาก (รวมบรรทัด IDENTITY LOCK) ไม่ให้วัตถุไม่มีชีวิตมีหน้าตา/แขนขา"""
-    img = str(s.get("image_prompt", ""))
-    if not has_living:
-        if has_face_words(img):
-            return [
-                f"ฉาก {i}: has_living เป็น false แต่ image_prompt มีคำเกี่ยวกับหน้าตา/แขนขา/kawaii (eyes, face, mouth, cheeks, smile, arms, legs ฯลฯ) "
-                "ให้เขียนใหม่โดยไม่ทำให้วัตถุไม่มีชีวิตมีหน้าตาหรือแขนขา และบรรยายรูปร่าง วัสดุ และโครงสร้างจริงด้วยสีน้ำพาสเทล "
-                "หรือถ้าในภาพมีสิ่งมีชีวิตจริงให้ตั้ง has_living เป็น true"
-            ]
-        return []
-    if object_with_face(img):
-        return [
-            f"ฉาก {i}: image_prompt ทำให้วัตถุหรือสิ่งไม่มีชีวิตมีหน้าตา/แขนขา ให้เฉพาะตัวละครที่มีชีวิตมีหน้าตา "
-            "ส่วนวัตถุรอบข้างต้องคงรูปทรงจริง สัดส่วน และโครงสร้างตามธรรมชาติ ใช้สีน้ำพาสเทล และไม่เอ่ยถึงหน้าตาของวัตถุ"
-        ]
-    return []
-
-
-def check_identities(scenes: list) -> list[str]:
-    """ตรวจ IDENTITY LOCK: รูปแบบ [..] ครบ ไม่เป็นคำกว้าง และตัวเดียวกันต้องมีข้อความเหมือนกันทุกฉาก"""
-    errs = []
-    seen: dict[str, tuple[int, str]] = {}
-    for i, s in enumerate(scenes, 1):
-        if not isinstance(s, dict):
+    Semantic similarity is also instructed in the prompt; this lightweight guard
+    catches exact, contained, and high-text-overlap duplicates without validating
+    any other part of the script.
+    """
+    candidate = normalize_topic(topic)
+    if not candidate:
+        return None
+    for old in used_topics[-60:]:
+        previous = normalize_topic(old)
+        if not previous:
             continue
-        prompt = str(s.get("image_prompt", ""))
-        if not re.search(r"IDENTITY\s+LOCK", prompt, re.I):
-            continue
-        if not re.search(r"IDENTITY\s+LOCK\s*:\s*\[[^\]\n]+\]", prompt, re.I):
-            errs.append(f"ฉาก {i}: IDENTITY LOCK ต้องอยู่ในรูป IDENTITY LOCK: [คำอธิบาย] เป็นบรรทัดแยก")
-            continue
-        for ident in extract_identities(prompt):
-            head = identity_head(ident)
-            if len(ident) < 25 or is_generic_head(head):
-                errs.append(f"ฉาก {i}: IDENTITY LOCK กว้างหรือสั้นเกินไป ('{ident[:40]}') ต้องขึ้นต้นด้วยชื่อชนิดที่ชัดเจน")
-                continue
-            if nonliving_with_face(ident):
-                errs.append(f"ฉาก {i}: IDENTITY LOCK ของสิ่งไม่มีชีวิต ('{ident[:40]}') ห้ามมีตา แก้ม ปาก แขนขา หรือความน่ารัก ให้บรรยายรูปทรง สี วัสดุตามจริง")
-                continue
-            if head in seen:
-                first_scene, first_text = seen[head]
-                if first_text != ident:
-                    errs.append(f"ฉาก {i}: IDENTITY LOCK ของ '{head}' ไม่เหมือนฉาก {first_scene} (ต้องคัดลอกคำต่อคำ)")
-            else:
-                seen[head] = (i, ident)
-    return errs
+        if candidate == previous:
+            return str(old)
+        if min(len(candidate), len(previous)) >= 8 and (candidate in previous or previous in candidate):
+            return str(old)
+        if min(len(candidate), len(previous)) >= 8:
+            if difflib.SequenceMatcher(None, candidate, previous).ratio() >= SIMILAR_TOPIC_RATIO:
+                return str(old)
+    return None
 
 
-def check_scene_characters(i: int, s: dict, img: str) -> list[str]:
-    """(v4.7) ตรวจฟิลด์ characters ของฉาก; ตั้ง s["characters"] เป็นรหัสที่ถูกต้อง (ปิดระบบ = ลิสต์ว่าง)"""
-    if not CHARACTERS_ENABLED:
-        s["characters"] = []
-        return []
-    raw = raw_character_items(s.get("characters"))
-    ids = normalize_characters(raw)
-    errs = []
-    unknown = [x for x in raw if x not in CHARACTERS]
-    if unknown:
-        errs.append(f"ฉาก {i}: characters มีรหัสที่ไม่รู้จัก {unknown} ใช้ได้เฉพาะ {list(CHARACTERS)} (ไม่มีตัวละคร = [])")
-    s["characters"] = ids
-    for cid in ids:
-        name = CHARACTERS[cid]["name"]
-        if not re.search(rf"\b{re.escape(name)}\b", img, re.I):
-            errs.append(f"ฉาก {i}: characters มี '{cid}' แต่ image_prompt ไม่ได้เรียกชื่อ {name} ตรงๆ ให้เขียนท่าทาง สีหน้า ตำแหน่งของ {name} ในฉากนี้")
-    if ids:
-        banned = {"robot"} | {c["name"].lower() for c in CHARACTERS.values()}
-        for ident in extract_identities(img):
-            if banned & set(re.findall(r"[a-z]+", identity_head(ident))):
-                errs.append(f"ฉาก {i}: ห้ามใส่ IDENTITY LOCK ของตัวละครประจำ ('{ident[:40]}') ระบบใส่รูปลักษณ์ให้เองจากภาพอ้างอิง")
-    return errs
+class DuplicateTopicError(ValueError):
+    """Only duplicate topics trigger a focused regeneration; other quality checks do not."""
+    def __init__(self, candidate: str, previous: str):
+        self.candidate = candidate
+        self.previous = previous
+        super().__init__(f"หัวข้อ '{candidate}' ซ้ำหรือใกล้เคียงกับ 60 เรื่องล่าสุด: '{previous}'")
 
 
-PUNCT_HOOK = " ,.?!…\"'“”"
-HOOK_GREETING_RE = re.compile(r"สวัสดี|ยินดีต้อนรับ|วันนี้เรา|วันนี้ผม|วันนี้เรามา|ยินดีที่ได้|ขอต้อนรับ")
+def topic_retry_prompt(prompt: str, candidate: str, previous: str) -> str:
+    """Ask for a new topic only; avoid revalidating or rewriting for other quality rules."""
+    return (
+        prompt
+        + "\n\nหัวข้อที่เสนอซ้ำ/ใกล้เคียงกับประวัติ: " + repr(candidate)
+        + " (ใกล้เคียงกับ: " + repr(previous) + ")."
+        + " กรุณาเลือกหัวข้อใหม่ที่แตกต่างจากแก่นเรื่องเดิมอย่างชัดเจนภายในหมวดย่อยที่กำหนด "
+        + "แล้วสร้าง Script JSON ฉบับสมบูรณ์ใหม่ โดยคงข้อกำหนดเดิมทั้งหมด ห้ามเพียงเปลี่ยนชื่อหรือเปลี่ยนมุมเล่า"
+    )
 
 
-def check_hook(scenes: list) -> list[str]:
-    """ตรวจ HOOK ฉากแรกให้มีเนื้อหา กระชับ และไม่ทักทาย โดยไม่บังคับวลีหรือรูปแบบประโยค"""
-    if not scenes or not isinstance(scenes[0], dict):
-        return []
-    text = re.sub(r"\s+", " ", str(scenes[0].get("narration", ""))).strip()
-    if not text:
-        return ["ฉากที่ 1: HOOK ต้องไม่ว่าง"]
-    errs = []
-    if HOOK_GREETING_RE.search(text):
-        errs.append("ฉากที่ 1: ห้ามทักทายหรือแนะนำตัว ให้เปิดด้วยประเด็นของเรื่องทันที")
-    if len(text) > HOOK_MAX_CHARS:
-        errs.append(f"ฉากที่ 1: HOOK ยาว {len(text)} ตัวอักษร ต้องไม่เกิน {HOOK_MAX_CHARS} ตัวอักษรรวมทั้งหมด ให้ตัดให้กระชับ")
-    return errs
 
 
-def check_placements(scenes: list) -> list[str]:
-    """(v5.2) ตรวจ placement: ค่าถูกต้อง (hero_center | bottom_left), hero_center ใช้ได้เฉพาะฉากที่ 1 และฉากที่ 1 ที่มีตัวละครต้องเป็น hero_center,
-    image_prompt ไม่มีมุมขวาล่าง; ตั้ง s["placement"] เป็นค่าที่ถูกต้อง (ไม่มีตัวละคร = "")
-    v5.2: เอากฎ "ห้ามซ้ำกับฉากก่อนหน้า" ออก เพราะฉากอื่นเหลือ bottom_left ตำแหน่งเดียว"""
-    if not CHARACTERS_ENABLED:
-        return []
-    errs = []
-    for i, s in enumerate(scenes, 1):
-        if not isinstance(s, dict):
-            continue
-        if not s.get("characters"):
-            s["placement"] = ""
-            continue
-        raw = str(s.get("placement") or "").strip().lower().replace("-", "_").replace(" ", "_")
-        if raw not in PLACEMENTS:
-            errs.append(f"ฉาก {i}: placement '{raw}' ไม่ถูกต้อง ใช้ได้เฉพาะ {list(PLACEMENTS)}")
-        elif raw == "hero_center" and i != 1:
-            errs.append(f"ฉาก {i}: hero_center ใช้ได้เฉพาะฉากที่ 1 ฉากนี้ให้ใช้ bottom_left")
-        pl = normalize_placement(raw, i)
-        s["placement"] = pl
-        if i == 1 and pl != "hero_center":
-            errs.append("ฉากที่ 1: เมื่อมีตัวละคร ต้องใช้ placement แบบ hero_center (ใหญ่ เห็นหน้าชัด)")
-        if BOTTOM_RIGHT_RE.search(str(s.get("image_prompt", ""))):
-            errs.append(f"ฉาก {i}: image_prompt มีตำแหน่งมุมขวาล่าง ห้ามวางตัวละครหรือจุดสำคัญที่มุมนั้น (เป็นที่ของปุ่มแพลตฟอร์ม)")
-    return errs
-
-
-def validate(d: dict, used_topics: list[str]) -> list[str]:
-    """คืนรายการข้อผิดพลาด (ว่าง = ผ่าน)"""
-    errs = []
+def prepare_script(d: dict) -> dict:
+    """v6.4: ไม่มีการตรวจคุณภาพบท/ไม่ปฏิเสธบท (ยกเว้นหัวข้อซ้ำ; ผู้ใช้ตรวจคลิปเองก่อนโพสต์)
+    ทำเพียงปรับข้อมูลให้ขั้นถัดไปใช้งานได้: เติมค่าสำรอง, จัดรหัสตัวละคร/placement, ตัด keywords ที่ไม่อยู่ใน narration
+    ข้อผิดพลาดเดียวที่ยังโยนคือบทไม่มีฉากที่พากย์ได้เลย (ไม่มีอะไรให้ผลิตต่อ)"""
     if not isinstance(d, dict):
-        return ["ผลลัพธ์ไม่ใช่ JSON object"]
-    for k in ("topic", "title"):
-        if not d.get(k):
-            errs.append(f"ขาดฟิลด์ {k}")
-    if "scenes" not in d:
-        errs.append("ขาดฟิลด์ scenes")
-    if d.get("topic"):
-        dup = next((t for t in used_topics if similar_topic(d["topic"], t)), None)
-        if dup:
-            errs.append(f"หัวข้อ '{d['topic']}' ซ้ำหรือใกล้เคียงกับ '{dup}' ที่เคยใช้แล้ว ให้เลือกเรื่องอื่น")
-    scenes = d.get("scenes") or []
-    if not isinstance(scenes, list) or not scenes:
-        errs.append("scenes ต้องเป็นลิสต์ที่มีอย่างน้อย 1 ฉาก")
-        return errs
+        raise ValueError("ผลลัพธ์ไม่ใช่ JSON object")
+    scenes = []
+    for s in d.get("scenes") or []:
+        if isinstance(s, dict) and str(s.get("narration", "")).strip():
+            scenes.append(s)
+        else:
+            print("WARNING: ข้ามฉากที่ไม่มี narration")
+    if not scenes:
+        raise ValueError("ไม่มีฉากที่มี narration ในคำตอบ")
+    d["scenes"] = scenes
+    d["topic"] = str(d.get("topic") or d.get("title") or "ไม่ระบุหัวข้อ").strip()
+    d["title"] = str(d.get("title") or d["topic"]).strip()
     for i, s in enumerate(scenes, 1):
-        if not isinstance(s, dict):
-            errs.append(f"ฉาก {i}: รูปแบบไม่ถูกต้อง")
-            continue
-        if not str(s.get("narration", "")).strip():
-            errs.append(f"ฉาก {i}: narration ว่าง")
-        angle = str(s.get("camera_angle", "")).strip().lower()
-        if angle not in VALID_ANGLES:
-            print(f"WARNING: ฉาก {i}: camera_angle ไม่ถูกต้อง/ไม่มี -> ใช้ medium")
+        s["id"] = i
+        if str(s.get("camera_angle", "")).strip().lower() not in VALID_ANGLES:
             s["camera_angle"] = "medium"
+        else:
+            s["camera_angle"] = str(s["camera_angle"]).strip().lower()
         for field, fallback in (("color_mood", "warm cream and mint pastel"), ("visual_continuity", "Maintain continuity with the established subject and setting"), ("character_action", "")):
             if not isinstance(s.get(field), str):
                 s[field] = fallback
-        img = str(s.get("image_prompt", "")).strip()
-        if len(img) < 15:
-            errs.append(f"ฉาก {i}: image_prompt สั้นเกินไป")
-        # v4.4: has_living ต่อฉาก (AI ระบุเอง) ถ้าไม่มี/อ่านไม่ได้ ใช้การมี IDENTITY LOCK เป็นตัวสำรอง ไม่ปฏิเสธทั้งบท
+        s["image_prompt"] = str(s.get("image_prompt", "")).strip()
+        s["characters"] = normalize_characters(s.get("characters")) if CHARACTERS_ENABLED else []
+        # ฉาก 1 = hero_center เสมอ, ฉากอื่น = bottom_left (ปรับให้เองแทนการปฏิเสธบท)
+        s["placement"] = ("hero_center" if i == 1 else normalize_placement(s.get("placement"), i)) if s["characters"] else ""
         has_living = coerce_bool(s.get("has_living"))
         if has_living is None:
-            has_living = bool(extract_identities(img))
-            print(f"WARNING: ฉาก {i}: has_living หายไปหรือไม่ถูกต้อง -> ใช้ผลจาก IDENTITY LOCK ({has_living})")
-        char_errs = check_scene_characters(i, s, img)
-        errs.extend(char_errs)
-        if s["characters"]:
-            has_living = True  # v4.7: ฉากที่มีตัวละครประจำเป็นฉากมีชีวิตเสมอ
-        s["has_living"] = has_living
-        errs.extend(check_scene_faces(i, s, has_living))
-        s["id"] = i
+            has_living = bool(extract_identities(s["image_prompt"]))
+        s["has_living"] = True if s["characters"] else has_living
         if KEYWORDS_ENABLED:
-            # v3.9: keywords ต้องเป็นข้อความที่อยู่ใน narration ตรงตัว ไม่ถูกต้อง -> ตัดคำนั้นทิ้ง + WARNING (ไม่ปฏิเสธทั้งบท)
-            narr = str(s.get("narration", ""))
+            narr = str(s["narration"])
             raw_kws = s.get("keywords") or []
             if isinstance(raw_kws, str):
                 raw_kws = [raw_kws]
@@ -602,13 +457,8 @@ def validate(d: dict, used_topics: list[str]) -> list[str]:
                 k = str(k).strip()
                 if 2 <= len(k) <= KEYWORD_MAX_CHARS and k in narr and k not in KEYWORD_STOPWORDS and k not in clean:
                     clean.append(k)
-                else:
-                    print(f"WARNING: ฉาก {i}: keyword '{k}' ไม่อยู่ใน narration ตรงตัว/ไม่เหมาะ -> ตัดทิ้ง")
             s["keywords"] = clean[:2]
-    errs.extend(check_identities(scenes))
-    errs.extend(check_hook(scenes))
-    errs.extend(check_placements(scenes))
-    return errs
+    return d
 
 
 def clean_post_info(d: dict) -> None:
@@ -635,17 +485,6 @@ def write_post_info(d: dict) -> None:
     text = f"{d['title']}\n\n{d['description']}\n\n{' '.join(d['hashtags'])}\n"
     (OUT / "post_info.txt").write_text(text, encoding="utf-8")
 
-
-def with_feedback(prompt: str, errs: list[str]) -> str:
-    """ถ้ารอบก่อนไม่ผ่าน ให้ต่อท้าย prompt ด้วยรายการข้อผิดพลาด เพื่อให้โมเดลแก้ตรงจุด (ไม่ใช่ส่งซ้ำเฉยๆ)"""
-    if not errs:
-        return prompt
-    lines = "\n".join(f"- {e}" for e in errs[:8])
-    return (
-        prompt
-        + "\n\nคำตอบรอบก่อนไม่ผ่านการตรวจด้วยเหตุผลต่อไปนี้ แก้ให้ครบทุกข้อ แล้วตอบเป็น JSON ฉบับสมบูรณ์ใหม่ทั้งหมด:\n"
-        + lines
-    )
 
 
 def resume_existing_script() -> bool:
@@ -697,30 +536,48 @@ def main():
     if not providers:
         sys.exit("ไม่พบ GEMINI_API_KEY หรือ GROQ_API_KEY ใน Secrets")
 
+    duplicate_retries = 0
     for name, model, fn in providers:
-        last_errs: list[str] = []  # ข้อผิดพลาดรอบก่อน ส่งกลับให้โมเดลแก้ (v3.6) รีเซ็ตเมื่อเปลี่ยนโมเดล
+        active_prompt = prompt
         for attempt in range(1, 4):
             try:
-                raw = fn(with_feedback(prompt, last_errs), model)
-                try:
-                    data = parse(raw)
-                except json.JSONDecodeError as je:
-                    last_errs = [f"คำตอบไม่ใช่ JSON ที่ถูกต้อง ({je.msg}) ต้องตอบเป็น JSON อย่างเดียว"]
-                    raise
-                errs = validate(data, all_history)
-                if not errs:
-                    clean_post_info(data)
-                    write_post_info(data)
-                    data["provider"] = name
-                    data["model"] = model
-                    (OUT / "script.json").write_text(
-                        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-                    )
-                    total = sum(len(s["narration"].strip()) for s in data["scenes"])
-                    print(f"OK ({name}:{model}) หัวข้อ: {data['topic']} | {len(data['scenes'])} ฉาก | {total} ตัวอักษร (ไม่มีเกณฑ์ผ่าน/ไม่ผ่านตามจำนวนตัวอักษร)")
-                    return
-                last_errs = errs
-                print(f"[{name}:{model}] รอบ {attempt}: บทไม่ผ่านการตรวจ -> {errs}")
+                raw = fn(active_prompt, model)
+                parsed = parse(raw)
+                proposed_topic = str(parsed.get("topic") or parsed.get("title") or "").strip()
+                matched_topic = similar_topic(proposed_topic, history)
+                if matched_topic:
+                    raise DuplicateTopicError(proposed_topic, matched_topic)
+                data = prepare_script(parsed)
+                clean_post_info(data)
+                write_post_info(data)
+                data["provider"] = name
+                data["model"] = model
+                (OUT / "script.json").write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                total = sum(len(s["narration"].strip()) for s in data["scenes"])
+                print(f"OK ({name}:{model}) หัวข้อ: {data['topic']} | {len(data['scenes'])} ฉาก | {total} ตัวอักษร (ตรวจหัวข้อซ้ำ 60 เรื่องล่าสุดเท่านั้น; คุณภาพด้านอื่นคุมด้วย Prompt)")
+                return
+            except DuplicateTopicError as e:
+                if duplicate_retries < MAX_DUPLICATE_TOPIC_RETRIES:
+                    duplicate_retries += 1
+                    print(f"[{name}:{model}] {e} -> ขอหัวข้อใหม่ ({duplicate_retries}/{MAX_DUPLICATE_TOPIC_RETRIES})")
+                    # Regenerate only for duplicate-topic protection; no other validator/retry is used.
+                    active_prompt = topic_retry_prompt(prompt, e.candidate, e.previous)
+                    continue
+                # Never stop production solely because the model keeps proposing a duplicate.
+                print(f"WARNING: AI ยังเสนอหัวข้อซ้ำหลังลองเปลี่ยน {MAX_DUPLICATE_TOPIC_RETRIES} ครั้ง -> ใช้คำตอบล่าสุดและผลิตต่อ; ผู้ใช้ตรวจเองก่อนโพสต์")
+                data = prepare_script(parsed)
+                clean_post_info(data)
+                write_post_info(data)
+                data["provider"] = name
+                data["model"] = model
+                (OUT / "script.json").write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                total = sum(len(s["narration"].strip()) for s in data["scenes"])
+                print(f"OK ({name}:{model}) หัวข้อ: {data['topic']} | {len(data['scenes'])} ฉาก | {total} ตัวอักษร (ผลิตต่อแม้หัวข้อซ้ำ)")
+                return
             except RateLimited as e:
                 if attempt < 3:
                     print(f"[{name}:{model}] ติด Rate Limit -> รอ {e.wait_seconds:.1f} วินาทีแล้วลองใหม่")
