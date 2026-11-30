@@ -145,24 +145,9 @@ jobs:
       - name: 6) Final quality check
         run: python scripts/6_quality_check.py $([ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.test_mode }}" = "true" ] && echo output/test_output.mp4 || echo output/output.mp4)
 
-      # เผยแพร่ MP4 เป็น Release Asset โดยตรง (ไม่บรรจุ ZIP)
-      # สร้าง Release ใหม่ทุกรอบที่ผลิตคลิปเต็มสำเร็จ; tag ไม่ชนกันแม้กด rerun
-      - name: Publish MP4 to GitHub Release
-        if: ${{ success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.test_mode != 'true') }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: daily-video-${{ github.run_id }}-${{ github.run_attempt }}
-          name: Daily Video #${{ github.run_number }} (attempt ${{ github.run_attempt }})
-          body: |
-            วิดีโอที่สร้างโดย daily-video workflow
-            ดาวน์โหลดไฟล์ output.mp4 จาก Assets ด้านล่างได้โดยตรง
-          files: output/output.mp4
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-          make_latest: true
-
-      # เก็บประวัติหัวข้อไว้ใน Actions cache เพื่อป้องกันหัวข้อซ้ำ โดยไม่เขียนหรือ push กลับ Repository
+      # v6.6.1: บันทึกประวัติหัวข้อ "ก่อน" เผยแพร่ Release (หลัง QC ผ่านแล้ว)
+      # กันกรณีขั้นหลัง Release ล้มแล้ววันถัดไปทำต่อด้วยบทเดิม/ได้หัวข้อซ้ำ
+      # เก็บไว้ใน Actions cache เพื่อป้องกันหัวข้อซ้ำ โดยไม่เขียนหรือ push กลับ Repository
       - name: 5) Save topic history to cache
         if: ${{ success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.test_mode != 'true') }}
         run: python scripts/5_save_history.py
@@ -173,6 +158,21 @@ jobs:
         with:
           path: output/topics_history.txt
           key: topics-history-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # เผยแพร่ MP4 เป็น Release Asset โดยตรง (ไม่บรรจุ ZIP)
+      # สร้าง Release ใหม่ทุกรอบที่ผลิตคลิปเต็มสำเร็จ; tag ไม่ชนกันแม้กด rerun
+      - name: Publish MP4 to GitHub Release
+        if: ${{ success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.test_mode != 'true') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: daily-video-${{ github.run_id }}-${{ github.run_attempt }}
+          name: Daily Video #${{ github.run_number }} (attempt ${{ github.run_attempt }})
+          body_path: output/post_info.txt   # v6.6.1: ชื่อคลิป + คำอธิบาย + แฮชแท็กของคลิปวันนั้น (คัดลอกไปโพสต์ได้เลย)
+          files: output/output.mp4
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: true
 
       - name: Upload test or debug artifacts
         if: ${{ failure() || (github.event_name == 'workflow_dispatch' && github.event.inputs.test_mode == 'true') }}
