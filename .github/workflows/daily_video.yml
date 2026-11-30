@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       PYTHONUNBUFFERED: "1"
       # --- Secrets ---
@@ -33,7 +33,6 @@ jobs:
       GEMINI_FALLBACK_MODELS: "gemini-3.6-flash,gemini-3.5-flash-lite"
       GROQ_MODEL: "openai/gpt-oss-120b"
       GEMINI_TTS_MODEL: "gemini-3.8-flash-tts"
-      GEMINI_TTS_FALLBACK_MODELS: ""   # เว้นว่าง: รุ่น lite ไม่รองรับภาษาไทย ถ้า 3.8 ใช้ไม่ได้ให้ใช้ edge-tts
       GEMINI_VOICE: "Orus"
       GEMINI_TTS_DELAY: "31"
       EDGE_VOICE: "th-TH-NiwatNeural"
@@ -45,18 +44,20 @@ jobs:
       IMAGE_MAX_ATTEMPTS: "5"           # v4.4: ไม่มีโมเดลสำรอง Klein ล้มเหลวจริง = รันนั้นล้ม จึง retry หลายรอบ (error ทั่วไปต่อฉาก)
       IMAGE_RATE_LIMIT_RETRIES: "4"     # จำนวนครั้งที่รอแล้วลองใหม่เมื่อเจอ 429
       IMAGE_RATE_LIMIT_WAIT: "60"       # วินาทีรอ 429 ครั้งแรก (ครั้งถัดไปรอ 2x, 3x, ... สูงสุด 300)
-      IMAGE_DETAIL_LEVEL: "rich"   # rich = รายละเอียดและมิติเมื่อเหมาะสม; standard = องค์ประกอบเรียบง่าย; ทั้งคู่ไม่บังคับจำนวนรายละเอียด
+      IMAGE_DETAIL_LEVEL: "standard"   # rich = รายละเอียดและมิติเมื่อเหมาะสม; standard = องค์ประกอบเรียบง่าย; ทั้งคู่ไม่บังคับจำนวนรายละเอียด
       CHARACTERS_ENABLED: "1"           # v4.7: ตัวละครประจำคลิป OZONE + ORBI (ภาพอ้างอิงใน assets/characters/) ตั้ง "0" เพื่อปิดทั้งระบบ
-      CHAR_REF_MAX_SIDE: "480"          # v4.7: ด้านยาวสุดของภาพอ้างอิง (พิกเซล) เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512
-      CHAR_REF_BG: "white"              # v4.7: พื้นหลังที่แปะใต้ภาพอ้างอิงโปร่งใส (white | cream | black) ยังไม่ยืนยันว่า Cloudflare ตีความช่องโปร่งใสอย่างไร จึงแปะพื้นให้เอง
-      HOOK_MAX_CHARS: "60"              # v4.8: ความยาวสูงสุดของคำถามฮุกฉากที่ 1 (ตัวอักษร) ราว 4-5 วินาที
+      CHAR_REF_MAX_SIDE: "511"          # v4.7: ด้านยาวสุดของภาพอ้างอิง (พิกเซล) เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512
+      CHAR_REF_BG: "cream"              # v4.7: พื้นหลังที่แปะใต้ภาพอ้างอิงโปร่งใส (white | cream | black) ยังไม่ยืนยันว่า Cloudflare ตีความช่องโปร่งใสอย่างไร จึงแปะพื้นให้เอง
+      HOOK_MAX_CHARS: "80"              # v6.0: ความยาวสูงสุดของ HOOK ทั้งหมด (ตัวอักษร)
       SUBTITLES_ENABLED: "1"            # v3.9: ซับเบิร์นลงวิดีโอ + output/subtitles.srt (0 = ปิด)
       SUBTITLE_KEYWORDS_ENABLED: "1"    # คำสำคัญสีเหลือง (0 = ซับขาวล้วน และไม่ขอ keywords จาก AI)
       SUBTITLE_FONT: "Loma"             # ฟอนต์ไทย (ติดตั้งจาก fonts-thai-tlwg ในขั้นติดตั้ง)
-      SUBTITLE_FONT_SIZE: "96"
-      SUBTITLE_MAX_CHARS: "22"          # ตัวอักษรสูงสุดต่อท่อน (บรรทัดเดียว)
+      SUBTITLE_FONT_SIZE: "124"
+      SUBTITLE_MAX_CHARS: "17"          # ตัวอักษรสูงสุดต่อท่อน (บรรทัดเดียว)
       SUBTITLE_MARGIN_BOTTOM: "345"     # ระยะจากขอบล่าง (~18% ของ 1920) เลี่ยงปุ่ม Shorts/TikTok
       SUBTITLE_HIGHLIGHT_COLOR: "#FFD93B"
+      SUBTITLE_SNAP: "1"                # v5.3: ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (0 = ใช้สัดส่วนตัวอักษรล้วน)
+      SUBTITLE_SNAP_WINDOW: "0.8"       # วินาที ขยับได้ไกลสุดจากเวลาเดิม
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
