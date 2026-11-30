@@ -1,3 +1,11 @@
+# v6.6.1 (2026-11-30) — Release Body, History Order, Thai Topic Matching
+
+- Release ใช้ `output/post_info.txt` เป็นเนื้อหา (ชื่อคลิป + คำอธิบาย + แฮชแท็ก) แทนข้อความคงที่; ไม่มีผลกับไฟล์ `output.mp4`
+- ย้ายขั้น "5) Save topic history" และ "Persist topic history cache" ให้ทำก่อนขั้น Release (หลัง QC ผ่าน) กันได้หัวข้อซ้ำถ้าขั้นหลัง Release ล้มแล้วรอบถัดไป resume บทเดิม
+- `normalize_topic` ใน `1_generate_script.py` เก็บอักขระกลุ่ม Mark (สระ/วรรณยุกต์ไทย) ไว้ เดิมถูกตัดทิ้งด้วย `[^\w]`; กฎ "ข้อความย่อย" เพิ่มความยาวขั้นต่ำจาก 8 เป็น 12 ตัว (`SUBSTRING_MIN_CHARS`); ค่าความคล้าย 0.75 ไม่เปลี่ยน
+- แก้คอมเมนต์ใน `wip.py` ที่ยังอ้าง Artifact; README ปรับเวอร์ชัน เพิ่มวิธีวางไฟล์ที่ราก repo และแก้ข้อความอ้างถึง `tests/` ที่ไม่ได้แนบมา
+- ไม่เปลี่ยน Prompt, เสียง, ภาพ, ซับ, การเรนเดอร์, Resume หรือ Technical QC
+
 # v6.6 (2026-11-30) — Direct MP4 Release Download
 
 - เปลี่ยนการส่งออกคลิปเต็มจาก Actions Artifact เป็น GitHub Release Asset โดยแนบเฉพาะ `output/output.mp4` ให้ดาวน์โหลดเป็น MP4 โดยตรง ไม่ต้องแตก ZIP
