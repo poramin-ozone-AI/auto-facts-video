@@ -1,3 +1,13 @@
+# v6.5.1 (2026-11-30) — Per-Scene Voice Resume
+
+- ปรับ `scripts/2_generate_voice.py` ให้ Resume เสียงเป็นรายฉากผ่าน `output/audio/.voice_resume.json`
+- เมื่อ Workflow ล้มแล้วเริ่มใหม่ ระบบตรวจไฟล์เสียง, ffprobe duration, hash ของ narration และการตั้งค่าเสียง ก่อนข้ามฉากที่สร้างสำเร็จแล้ว; สร้างเฉพาะฉากที่ขาดหรือไม่ตรงกับบท/การตั้งค่าปัจจุบัน
+- บันทึก manifest แบบ atomic หลังแต่ละฉากสำเร็จ เพื่อให้รอบถัดไปทำต่อได้แม้ล้มกลางคลิป
+- ล็อก TTS provider/model ให้เหมือนกันทั้งคลิป; หาก Gemini ล้มเหลวและต้อง fallback จะล้างเสียง Gemini แล้วสร้าง Edge TTS ใหม่ทั้งคลิป เพื่อไม่ให้เสียงต่างผู้ให้บริการปะปน
+- Fingerprint ของ Gemini รวม narration ฉากปัจจุบันและบริบทฉากก่อนหน้า/ถัดไป เพื่อไม่ใช้เสียงเก่าที่สร้างจากบริบทคนละชุด
+- ไม่เปลี่ยน Prompt, เสียง Orus, Edge voice, การตัดต่อ, Subtitle, ภาพ หรือขั้นตอน QC; โหมด `--test` และการทำงานแบบ fresh start ยังคงสร้างใหม่ตามปกติ
+- เพิ่ม `tests/test_v651_voice_resume.py` 4 เคส; รวม Offline Tests **50 เคสผ่าน** โดยไม่เรียก API จริง
+
 # v6.5 (2026-11-30) — Hook Refinement
 
 - ลดเพดานความยาว HOOK จาก 80 เหลือ **60 ตัวอักษร** ทั้งค่าเริ่มต้นในสคริปต์และค่าใน GitHub Actions workflow
