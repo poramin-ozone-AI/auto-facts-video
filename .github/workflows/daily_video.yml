@@ -35,15 +35,19 @@ jobs:
       GEMINI_TTS_MODEL: "gemini-3.8-flash-tts"
       GEMINI_VOICE: "Orus"
       GEMINI_TTS_DELAY: "31"
+      GEMINI_TTS_FALLBACK_MODELS: ""    # v6.3.2: รุ่น TTS สำรองคั่นด้วย , (ว่าง = ไม่มี ถ้า 3.8 ใช้ไม่ได้จะสลับไป edge-tts)
       EDGE_VOICE: "th-TH-NiwatNeural"
       VOICE_RATE: "+0%"       # เสียงสำรอง edge-tts (v3.7 ปรับจาก -8% ให้ใกล้ Gemini ที่เร็วขึ้น ปรับได้หลังฟังจริง)
       VOICE_PITCH: "-2Hz"
       SCRIPT_TEMPERATURE: "0.65"
+      GEMINI_MAX_OUTPUT_TOKENS: "16384"  # v6.3.2: เพดานโทเคนคำตอบเขียนบทจาก Gemini (กัน JSON ถูกตัด) ค่าเดียวกับค่าเริ่มต้นในโค้ด
+      GROQ_MAX_TOKENS: "6000"            # v6.3.2: เพดานโทเคนคำตอบจาก Groq (ตัวสำรอง) ค่าเดียวกับค่าเริ่มต้นในโค้ด
       AUDIO_TAIL_PAD: "0.2"
       CF_IMAGE_MODEL: "@cf/black-forest-labs/flux-2-klein-4b"
       IMAGE_MAX_ATTEMPTS: "5"           # v4.4: ไม่มีโมเดลสำรอง Klein ล้มเหลวจริง = รันนั้นล้ม จึง retry หลายรอบ (error ทั่วไปต่อฉาก)
       IMAGE_RATE_LIMIT_RETRIES: "4"     # จำนวนครั้งที่รอแล้วลองใหม่เมื่อเจอ 429
       IMAGE_RATE_LIMIT_WAIT: "60"       # วินาทีรอ 429 ครั้งแรก (ครั้งถัดไปรอ 2x, 3x, ... สูงสุด 300)
+      IMAGE_PROMPT_MAX_CHARS: "2000"    # v6.3.2: งบความยาว prompt ภาพ (ตัวอักษร) เกินแล้วตัดเฉพาะคำแนะนำเสริม ค่าเดียวกับค่าเริ่มต้นในโค้ด
       IMAGE_DETAIL_LEVEL: "standard"   # rich = รายละเอียดและมิติเมื่อเหมาะสม; standard = องค์ประกอบเรียบง่าย; ทั้งคู่ไม่บังคับจำนวนรายละเอียด
       CHARACTERS_ENABLED: "1"           # v4.7: ตัวละครประจำคลิป OZONE + ORBI (ภาพอ้างอิงใน assets/characters/) ตั้ง "0" เพื่อปิดทั้งระบบ
       CHAR_REF_MAX_SIDE: "511"          # v4.7: ด้านยาวสุดของภาพอ้างอิง (พิกเซล) เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512
@@ -54,10 +58,12 @@ jobs:
       SUBTITLE_FONT: "Loma"             # ฟอนต์ไทย (ติดตั้งจาก fonts-thai-tlwg ในขั้นติดตั้ง)
       SUBTITLE_FONT_SIZE: "124"
       SUBTITLE_MAX_CHARS: "17"          # ตัวอักษรสูงสุดต่อท่อน (บรรทัดเดียว)
+      SUBTITLE_OUTLINE: "6"             # v6.3.2: ความหนาขอบดำของซับ ค่าเดียวกับค่าเริ่มต้นในโค้ด
       SUBTITLE_MARGIN_BOTTOM: "345"     # ระยะจากขอบล่าง (~18% ของ 1920) เลี่ยงปุ่ม Shorts/TikTok
       SUBTITLE_HIGHLIGHT_COLOR: "#FFD93B"
       SUBTITLE_SNAP: "1"                # v5.3: ขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (0 = ใช้สัดส่วนตัวอักษรล้วน)
       SUBTITLE_SNAP_WINDOW: "0.8"       # วินาที ขยับได้ไกลสุดจากเวลาเดิม
+      SUBTITLE_SILENCE_DB: "-35"        # v6.3.2: ระดับเสียงที่ถือว่าเงียบ (dB) ใช้หาจุดขยับซับ ค่าเดียวกับค่าเริ่มต้นในโค้ด
       RESUME_MAX_HOURS: "36"            # v6.3.2: ทำต่อจากรอบที่ล้มได้ถ้างานค้างไม่เก่าเกินกี่ชั่วโมง (เก่ากว่านี้เริ่มบทใหม่)
       RESUME_MAX_ATTEMPTS: "3"          # v6.3.2: ทำต่อได้กี่ครั้งกับบทเดิม (ครบแล้วยังล้ม = ทิ้งบทนั้น เริ่มบทใหม่)
     steps:
@@ -172,6 +178,7 @@ jobs:
             output/script.json
             output/audio/*.mp3
             output/images/scene_*.png
+            output/images/prompt_*.txt
             output/test_output.mp4
             output/output.mp4
             output/subtitles.srt
