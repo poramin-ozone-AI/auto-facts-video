@@ -4,8 +4,10 @@
 1. พยายามสร้างทั้งคลิปด้วย Gemini TTS ก่อน (เสียงหลักเริ่มต้น: Orus)
    - เว้นระยะระหว่างฉาก >= 31 วินาที เพื่อไม่ชนโควตาฟรี (~2 RPM)
    - แปลงเสียงจาก response (รองรับทั้ง PCM ดิบ 24kHz 16-bit mono และ audio container) เป็น MP3
-2. หากฉากใดฉากหนึ่งล้มเหลวครบโควตา retry -> ล้างไฟล์เสียงเดิม แล้วสร้างใหม่ทั้งคลิปด้วย edge-tts
+2. หากฉากใดฉากหนึ่งล้มเหลวครบโควตา retry -> ล้างไฟล์เสียง Gemini แล้วสร้างใหม่ทั้งคลิปด้วย edge-tts
    เพื่อป้องกันเสียงคนละคนปนกันในคลิปเดียว
+3. เมื่อ RESUME_FROM_WIP=1 จะตรวจ manifest และไฟล์เสียงรายฉาก แล้วสร้างเฉพาะฉากที่ยังขาด/ไม่ตรงกับบทและการตั้งค่า
+   โดยล็อก provider/model เดิมตลอดคลิป; ถ้าต้อง fallback จาก Gemini จะสร้าง Edge ใหม่ทั้งคลิป
 
 ตัวแปร env ที่ปรับได้:
   - GEMINI_TTS_MODEL (ค่าเริ่มต้น: gemini-3.8-flash-tts รองรับภาษาไทย)
@@ -26,6 +28,7 @@
 import asyncio
 import base64
 import json
+import hashlib
 import os
 import pathlib
 import re
@@ -58,7 +61,8 @@ TAIL_PAD = float(os.getenv("AUDIO_TAIL_PAD", "0.2"))  # วินาที: เ�
 
 MIN_TOTAL_WARN, MAX_TOTAL_WARN = 35.0, 95.0
 MIN_TOTAL_HARD, MAX_TOTAL_HARD = 15.0, 150.0
-RESUME = os.getenv("RESUME_FROM_WIP") == "1"  # v6.3.2: ทำต่อจากรอบที่ล้ม (ตั้งโดย scripts/wip.py)
+RESUME = os.getenv("RESUME_FROM_WIP") == "1"  # ทำต่อจากรอบที่ล้ม (ตั้งโดย scripts/wip.py)
+VOICE_MANIFEST = AUD / ".voice_resume.json"
 
 
 def voice_already_done(data: dict) -> bool:
@@ -117,6 +121,89 @@ def clear_audio_dir():
     for f in AUD.glob("*"):
         if f.is_file():
             f.unlink()
+
+
+def load_voice_manifest() -> dict:
+    """อ่านสถานะเสียงรายฉาก; ไฟล์เสียหรือ schema เก่าถือว่าไม่มี cache ที่เชื่อถือได้"""
+    try:
+        data = json.loads(VOICE_MANIFEST.read_text(encoding="utf-8"))
+        if data.get("version") == 1 and isinstance(data.get("scenes"), dict):
+            return data
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"version": 1, "provider": None, "model": None, "scenes": {}}
+
+
+def save_voice_manifest(data: dict) -> None:
+    """เขียน manifest แบบ atomic ป้องกันไฟล์สถานะค้างครึ่งทาง"""
+    AUD.mkdir(parents=True, exist_ok=True)
+    tmp = VOICE_MANIFEST.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(VOICE_MANIFEST)
+
+
+def narration_fingerprint(text: str, previous_narration: str = "", next_narration: str = "") -> str:
+    # Gemini style ใช้บริบทฉากก่อนหน้า/ถัดไปด้วย จึงต้องรวมใน fingerprint เพื่อกันเสียงเก่าจากบริบทคนละชุด
+    source = "\n<PREVIOUS>\n".join([previous_narration.strip(), text.strip(), next_narration.strip()])
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def voice_cache_config(provider: str, model: str = None) -> str:
+    """Fingerprint การตั้งค่าเสียง เพื่อไม่ใช้ไฟล์เก่าที่สร้างด้วย voice/config คนละชุด"""
+    if provider == "gemini":
+        config = {"provider": provider, "model": model, "voice": GEMINI_VOICE, "tail_pad": TAIL_PAD}
+    else:
+        config = {"provider": provider, "voice": EDGE_VOICE, "rate": RATE, "pitch": PITCH, "tail_pad": TAIL_PAD}
+    raw = json.dumps(config, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def cached_scene(
+    s: dict, provider: str, model: str = None, manifest: dict = None,
+    previous_narration: str = "", next_narration: str = "",
+):
+    """คืน (path, duration) เมื่อไฟล์ฉากเดิมตรงกับบท/ผู้ให้บริการ/การตั้งค่าและตรวจเสียงได้"""
+    manifest = manifest if manifest is not None else load_voice_manifest()
+    if manifest.get("provider") != provider:
+        return None
+    if provider == "gemini" and manifest.get("model") != model:
+        return None
+    entry = manifest.get("scenes", {}).get(str(s.get("id")))
+    if not entry or entry.get("narration_sha256") != narration_fingerprint(
+        s.get("narration", ""), previous_narration, next_narration
+    ):
+        return None
+    if entry.get("config_sha256") != voice_cache_config(provider, model):
+        return None
+    path = AUD / f"scene_{s['id']:02d}.mp3"
+    try:
+        if not path.is_file() or path.stat().st_size <= 1000:
+            return None
+        duration = round(probe_duration(path), 2)
+        if duration <= 0.3 or abs(duration - float(entry.get("duration", 0))) > 0.15:
+            return None
+        return path, duration
+    except Exception:
+        return None
+
+
+def record_cached_scene(
+    s: dict, path: pathlib.Path, duration: float, provider: str, model: str = None,
+    previous_narration: str = "", next_narration: str = "",
+):
+    manifest = load_voice_manifest()
+    if manifest.get("provider") != provider or (provider == "gemini" and manifest.get("model") != model):
+        manifest = {"version": 1, "provider": provider, "model": model, "scenes": {}}
+    manifest["provider"] = provider
+    manifest["model"] = model
+    manifest.setdefault("scenes", {})[str(s["id"])] = {
+        "narration_sha256": narration_fingerprint(
+            s.get("narration", ""), previous_narration, next_narration
+        ),
+        "config_sha256": voice_cache_config(provider, model),
+        "duration": round(float(duration), 2),
+    }
+    save_voice_manifest(manifest)
 
 
 def parse_sample_rate(mime_type: str) -> int:
@@ -306,14 +393,25 @@ def report_pace(narration: str, dur: float):
 
 def generate_all_gemini(scenes: list[dict]) -> list[tuple[pathlib.Path, float]]:
     global USED_TTS_MODEL
-    clear_audio_dir()
+    manifest = load_voice_manifest() if RESUME else {"version": 1, "provider": None, "model": None, "scenes": {}}
+    if not RESUME:
+        clear_audio_dir()
+        manifest = {"version": 1, "provider": None, "model": None, "scenes": {}}
     results = []
-    active_model = None  # รุ่นที่ล็อกแล้วหลังฉากแรกสำเร็จ
+    # ถ้ามีฉาก Gemini ที่บันทึกไว้ ให้ล็อกรุ่นเดิมตลอดคลิป
+    active_model = manifest.get("model") if manifest.get("provider") == "gemini" else None
     for idx, s in enumerate(scenes):
         p = AUD / f"scene_{s['id']:02d}.mp3"
-        print(f"[Gemini TTS] ฉาก {s['id']}/{len(scenes)} | วิเคราะห์การถ่ายทอดจากเนื้อหา...")
         previous_text = scenes[idx - 1].get("narration", "") if idx > 0 else ""
         next_text = scenes[idx + 1].get("narration", "") if idx + 1 < len(scenes) else ""
+        cached = cached_scene(
+            s, "gemini", active_model, manifest, previous_text, next_text
+        ) if active_model else None
+        if cached:
+            print(f"[resume] ข้ามเสียง Gemini ฉาก {s['id']} (มีไฟล์ที่ตรวจสอบแล้ว)")
+            results.append(cached)
+            continue
+        print(f"[Gemini TTS] ฉาก {s['id']}/{len(scenes)} | วิเคราะห์การถ่ายทอดจากเนื้อหา...")
         candidates = [active_model] if active_model else GEMINI_TTS_MODELS
         last_err = None
         for model in candidates:
@@ -333,13 +431,14 @@ def generate_all_gemini(scenes: list[dict]) -> list[tuple[pathlib.Path, float]]:
             raise RuntimeError(f"ความยาวเสียงฉาก {s['id']} สั้นผิดปกติ ({dur} วิ)")
         print(f"  -> {dur} วิ ({p.stat().st_size} bytes)")
         report_pace(s["narration"], dur)
+        record_cached_scene(s, p, dur, "gemini", active_model, previous_text, next_text)
+        manifest = load_voice_manifest()
         results.append((p, dur))
         if idx < len(scenes) - 1 and GEMINI_TTS_DELAY > 0:
             print(f"  พัก {GEMINI_TTS_DELAY:.0f} วิ เพื่อรักษาระดับโควตาฟรี...")
             time.sleep(GEMINI_TTS_DELAY)
     USED_TTS_MODEL = active_model
     return results
-
 
 async def edge_tts_scene(text: str, path: pathlib.Path):
     for attempt in range(1, 4):
@@ -355,10 +454,20 @@ async def edge_tts_scene(text: str, path: pathlib.Path):
 
 
 async def generate_all_edge(scenes: list[dict]) -> list[tuple[pathlib.Path, float]]:
-    clear_audio_dir()
+    manifest = load_voice_manifest() if RESUME else {"version": 1, "provider": None, "model": None, "scenes": {}}
+    if not RESUME or manifest.get("provider") != "edge":
+        # เมื่อ Gemini ล้มเหลว ต้องล้างเสียง Gemini ทั้งหมดก่อนใช้ Edge เพื่อไม่ให้เสียงต่างผู้ให้บริการปะปน
+        clear_audio_dir()
+        manifest = {"version": 1, "provider": "edge", "model": EDGE_VOICE, "scenes": {}}
+        save_voice_manifest(manifest)
     results = []
     for s in scenes:
         p = AUD / f"scene_{s['id']:02d}.mp3"
+        cached = cached_scene(s, "edge", manifest=manifest)
+        if cached:
+            print(f"[resume] ข้ามเสียง Edge ฉาก {s['id']} (มีไฟล์ที่ตรวจสอบแล้ว)")
+            results.append(cached)
+            continue
         print(f"[edge-tts:{EDGE_VOICE}] ฉาก {s['id']}/{len(scenes)}...")
         await edge_tts_scene(s["narration"], p)
         pad_tail(p)
@@ -367,9 +476,10 @@ async def generate_all_edge(scenes: list[dict]) -> list[tuple[pathlib.Path, floa
             raise RuntimeError(f"ความยาวเสียงฉาก {s['id']} สั้นผิดปกติ ({dur} วิ)")
         print(f"  -> {dur} วิ ({p.stat().st_size} bytes)")
         report_pace(s["narration"], dur)
+        record_cached_scene(s, p, dur, "edge", EDGE_VOICE)
+        manifest = load_voice_manifest()
         results.append((p, dur))
     return results
-
 
 def main():
     script_path = OUT / "script.json"
@@ -386,16 +496,24 @@ def main():
         scenes = pick_test_scenes(scenes)
         print(f"[โหมดทดสอบเสียง] ฉากที่ใช้: {[s['id'] for s in scenes]} | Natural Emotional Narration")
 
-    provider_used = "gemini"
-    try:
-        results = generate_all_gemini(scenes)
-    except Exception as e:
-        print(f"WARNING: Gemini TTS ไม่สำเร็จ ({e}) -> สลับไปสร้างใหม่ทั้งคลิปด้วย edge-tts")
+    manifest = load_voice_manifest() if RESUME else {}
+    if RESUME and manifest.get("provider") == "edge":
         provider_used = "edge"
         try:
             results = asyncio.run(generate_all_edge(scenes))
         except Exception as e2:
-            sys.exit(f"สร้างเสียงล้มเหลวทั้ง Gemini TTS และ edge-tts: {e2}")
+            sys.exit(f"สร้างเสียงด้วย edge-tts ต่อจากจุดเดิมไม่สำเร็จ: {e2}")
+    else:
+        provider_used = "gemini"
+        try:
+            results = generate_all_gemini(scenes)
+        except Exception as e:
+            print(f"WARNING: Gemini TTS ไม่สำเร็จ ({e}) -> สลับไปสร้างใหม่ทั้งคลิปด้วย edge-tts")
+            provider_used = "edge"
+            try:
+                results = asyncio.run(generate_all_edge(scenes))
+            except Exception as e2:
+                sys.exit(f"สร้างเสียงล้มเหลวทั้ง Gemini TTS และ edge-tts: {e2}")
 
     if test:
         for s, (p, dur) in zip(scenes, results):
