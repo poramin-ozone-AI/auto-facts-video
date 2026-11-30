@@ -1,3 +1,11 @@
+# v6.6 (2026-11-30) — Direct MP4 Release Download
+
+- เปลี่ยนการส่งออกคลิปเต็มจาก Actions Artifact เป็น GitHub Release Asset โดยแนบเฉพาะ `output/output.mp4` ให้ดาวน์โหลดเป็น MP4 โดยตรง ไม่ต้องแตก ZIP
+- สร้าง Release ใหม่ทุกรอบที่ผลิตคลิปเต็มสำเร็จ ใช้ Tag จาก `run_id` และ `run_attempt` เพื่อไม่ชนกันเมื่อ rerun และเก็บคลิปย้อนหลังแยกตามรอบ
+- เพิ่ม Workflow permission `contents: write` เฉพาะเพื่อสร้าง Release และอัปโหลดไฟล์
+- คง Debug/Test Artifact อายุ 7 วันสำหรับรอบทดสอบและรอบล้มเหลว; Test Mode ไม่สร้าง Release
+- ไม่เปลี่ยนสคริปต์สร้างบท/เสียง/ภาพ, Subtitle, Render, Quality Check, topic history, Resume หรือ Actions cache
+
 # v6.5.1 (2026-11-30) — Per-Scene Voice Resume
 
 - ปรับ `scripts/2_generate_voice.py` ให้ Resume เสียงเป็นรายฉากผ่าน `output/audio/.voice_resume.json`

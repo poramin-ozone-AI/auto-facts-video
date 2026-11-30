@@ -1,6 +1,6 @@
 # Auto Facts Video v6.5.1 — คลิปความรู้แปลกๆ อัตโนมัติ (ฟรี 100%)
 
-สร้างวิดีโอสั้นภาษาไทย **1080×1920 (9:16)** วันละ 1 คลิปบน **GitHub Actions** ด้วย Free Tier เท่านั้น ความยาวและจำนวนฉากปรับตามเนื้อหา (เป้าหมายพูดจริง ~40–90 วินาที) ผู้ใช้ดาวน์โหลดไฟล์จาก Artifacts แล้วตรวจและโพสต์เอง
+สร้างวิดีโอสั้นภาษาไทย **1080×1920 (9:16)** วันละ 1 คลิปบน **GitHub Actions** ด้วย Free Tier เท่านั้น ความยาวและจำนวนฉากปรับตามเนื้อหา (เป้าหมายพูดจริง ~40–90 วินาที) ผู้ใช้ดาวน์โหลดไฟล์ MP4 โดยตรงจาก GitHub Releases แล้วตรวจและโพสต์เอง
 
 > **กฎเรื่องค่าใช้จ่าย:** ใช้เฉพาะบริการฟรีที่กำหนด เมื่อโควตาเต็มให้หยุดหรือใช้ทางเลือกฟรีที่ระบุ ห้ามสลับไปบริการเสียเงิน และต้องปิด Billing ในบัญชีผู้ให้บริการเอง (โค้ดตรวจไม่ได้)
 >
@@ -23,6 +23,14 @@
 
 ไฟล์อื่น: `style.py` (สไตล์ภาพ/ตัวละคร/IDENTITY LOCK), `subtitles.py` (ซับไทย + คำสำคัญสีเหลือง), `assets/characters/` (ภาพอ้างอิง OZONE/ORBI — **ต้อง commit**), `tests/` (ทดสอบออฟไลน์ 50 เคส)
 
+## ดาวน์โหลดวิดีโอ MP4 โดยตรง
+
+- เมื่อ Workflow ผลิตคลิปเต็มสำเร็จ จะสร้าง GitHub Release ใหม่ทุกครั้ง โดยแนบเฉพาะ `output.mp4` ในส่วน **Assets**
+- เปิดแท็บ **Releases** ของ Repository → เลือก Release ล่าสุด → กด `output.mp4` เพื่อดาวน์โหลดไฟล์โดยตรง (ไม่ต้องแตก ZIP)
+- แต่ละรอบใช้ Tag ที่ไม่ซ้ำกัน รวมถึงกรณี rerun จึงเก็บคลิปย้อนหลังแยกเป็น Release ได้
+- Release จะคงอยู่จนกว่าจะลบเอง ต่างจาก Actions Artifact ที่มีวันหมดอายุตาม retention
+- Test Mode และการรันที่ล้มเหลวยังคงใช้ Debug Artifact อายุ 7 วันตามเดิม; ไม่มีการเผยแพร่ Release จาก Test Mode
+
 ## 1. Secrets (Settings → Secrets and variables → Actions)
 
 | Secret | ที่มา | จำเป็น |
@@ -31,7 +39,7 @@
 | `GROQ_API_KEY` | console.groq.com | แนะนำ (สำรองเขียนบท) |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Cloudflare → Workers AI | ใช่ (ภาพ) |
 
-Workflow ใช้ `contents: read` เท่านั้น ประวัติหัวข้อเก็บด้วย Actions cache ไม่ commit/push กลับ repo
+Workflow ใช้ `contents: write` เพื่อสร้าง GitHub Release และแนบไฟล์ MP4 โดยตรง (ไม่ใช่ ZIP) ประวัติหัวข้อยังเก็บด้วย Actions cache ไม่ commit/push กลับ repo
 
 ## 2. ตัวแปรหลัก (บล็อก `env:` ใน `.github/workflows/daily_video.yml`)
 
@@ -56,10 +64,10 @@ Workflow ใช้ `contents: read` เท่านั้น ประวัต�
 
 ## 3. วิธีทดสอบและใช้งาน
 
-1. **Actions → daily-video → Run workflow** (ติ๊ก `test_mode`): เขียนบท + เสียง 2 ฉาก + ภาพ 2 ฉาก + เรนเดอร์ `test_output.mp4` ไม่บันทึกหัวข้อ ดาวน์โหลด Artifact `debug-or-test-…` มาฟัง/ดู
+1. **Actions → daily-video → Run workflow** (ติ๊ก `test_mode`): เขียนบท + เสียง 2 ฉาก + ภาพ 2 ฉาก + เรนเดอร์ `test_output.mp4` ไม่บันทึกหัวข้อ ดาวน์โหลด Artifact `debug-or-test-…` มาฟัง/ดู (Artifact สำหรับทดสอบยังเป็น ZIP ตามรูปแบบของ GitHub)
    - ใน log ขั้น 2 ตรวจว่าเสียงเป็น `gemini` จริง (ถ้าเป็น `edge` แปลว่า Gemini TTS ล้มแล้วสลับเงียบๆ)
    - เปิด `prompt_NN.txt` ใน Artifact (โฟลเดอร์ `output/images/`) ตรวจว่าคำสั่งตัวละคร/identity/สไตล์อยู่ครบ
-2. พอใจแล้วรันอีกครั้งโดยเอาเครื่องหมายถูกออก ได้ Artifact `daily-video-…` (`output.mp4`, `subtitles.srt`, `post_info.txt`, `script.json`) หลังจากนั้นรันเองทุกวัน 08:00 น. (เวลาไทย อาจล่าช้า 5–30 นาที)
+2. พอใจแล้วรันอีกครั้งโดยเอาเครื่องหมายถูกออก ระบบจะสร้าง GitHub Release ใหม่และแนบเฉพาะ `output.mp4` เป็น Release Asset ดาวน์โหลดไฟล์ MP4 ได้โดยตรง ไม่ต้องแตก ZIP; รอบอัตโนมัติทำงานทุกวัน 08:00 น. (เวลาไทย อาจล่าช้า 5–30 นาที)
 3. ทดสอบออฟไลน์ (ไม่เรียก API): `python -m unittest discover -s tests -v`
 
 **ต้องดูคลิปเองทุกครั้งก่อนโพสต์** — ไม่มี QC ภาพ/ข้อเท็จจริง/คุณภาพบทอัตโนมัติ; มีเพียงการกันหัวข้อซ้ำจาก 60 เรื่องล่าสุดก่อนรับ Script; `source_hint` เป็นแค่แนวทางแหล่งตรวจ ไม่ใช่การยืนยัน
