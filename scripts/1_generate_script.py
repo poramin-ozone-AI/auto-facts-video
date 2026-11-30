@@ -27,6 +27,7 @@ import pathlib
 import re
 import sys
 import time
+import unicodedata
 import requests
 
 from style import (
@@ -359,12 +360,17 @@ def parse(text: str) -> dict:
 
 
 def normalize_topic(topic: str) -> str:
-    """Normalize topic text for duplicate comparison (case/space/punctuation-insensitive)."""
-    text = str(topic or "").casefold()
-    return re.sub(r"[^\w]", "", text, flags=re.UNICODE)
+    """Normalize topic text for duplicate comparison (case/space/punctuation-insensitive).
+
+    v6.6.1: เก็บอักขระกลุ่ม Mark (สระบน/ล่าง วรรณยุกต์ ไม้ไต่คู้ ฯลฯ) ไว้ด้วย
+    เดิมใช้ [^\\w] ซึ่งตัดอักขระเหล่านี้ทิ้ง ทำให้คำภาษาไทยที่ต่างกันที่สระ/วรรณยุกต์ถูกมองว่าเหมือนกัน
+    """
+    text = unicodedata.normalize("NFC", str(topic or "")).casefold()
+    return "".join(ch for ch in text if unicodedata.category(ch)[0] in "LNM")
 
 
 SIMILAR_TOPIC_RATIO = float(os.getenv("SIMILAR_TOPIC_RATIO", "0.75"))
+SUBSTRING_MIN_CHARS = 12  # v6.6.1: กฎ "เป็นข้อความย่อยของกัน" ใช้เมื่อสั้นสุดยาว >= 12 ตัว (เดิม 8) กันจับผิดหัวข้อเก่าที่สั้นมาก
 MAX_DUPLICATE_TOPIC_RETRIES = 2  # ลองเปลี่ยนหัวข้อเพิ่มได้สูงสุด 2 ครั้งต่อ Workflow
 
 
@@ -384,7 +390,7 @@ def similar_topic(topic: str, used_topics: list[str]) -> str | None:
             continue
         if candidate == previous:
             return str(old)
-        if min(len(candidate), len(previous)) >= 8 and (candidate in previous or previous in candidate):
+        if min(len(candidate), len(previous)) >= SUBSTRING_MIN_CHARS and (candidate in previous or previous in candidate):
             return str(old)
         if min(len(candidate), len(previous)) >= 8:
             if difflib.SequenceMatcher(None, candidate, previous).ratio() >= SIMILAR_TOPIC_RATIO:

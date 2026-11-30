@@ -119,7 +119,7 @@ def mark(result: str, now: float | None = None) -> None:
     now = time.time() if now is None else now
     st = read_status() or {}
     if result == "success":
-        clean_state()  # จบสมบูรณ์: ไม่เก็บของค้าง (วิดีโอถูกอัปโหลดเป็น Artifact ไปแล้วก่อนขั้นนี้)
+        clean_state()  # จบสมบูรณ์: ไม่เก็บของค้าง (วิดีโอถูกเผยแพร่เป็น GitHub Release ไปแล้วก่อนขั้นนี้)
         write_status({"status": "done", "saved_at": now, "resume_count": 0})
         log("จบสมบูรณ์ ล้างงานค้าง")
         return
