@@ -190,12 +190,6 @@ def todays_content_plan(today=None) -> dict:
     return {"pillar": pillar, "category": category}
 
 
-def todays_category() -> str:
-    """คงชื่อฟังก์ชันเดิมเพื่อความเข้ากันได้; คืนเสาหลักพร้อมหมวดย่อย"""
-    plan = todays_content_plan()
-    return f"{plan['pillar']} — {plan['category']}"
-
-
 PROMPT = """คุณเป็นนักเขียนบทคลิปสั้นภาษาไทยแนว "ความรู้แปลกๆ ที่คนส่วนใหญ่ไม่รู้" เล่าแบบนักสำรวจที่พาคนดูค้นพบความลับทีละขั้น เข้าใจง่าย น่าเชื่อถือ
 
 หัวข้อที่ใช้แล้ว (ห้ามซ้ำหรือใกล้เคียง):
