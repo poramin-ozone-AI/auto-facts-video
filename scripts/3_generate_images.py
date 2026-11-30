@@ -118,6 +118,9 @@ def gen_cloudflare_klein(model: str, prompt: str, refs: list[bytes] | None = Non
     print(f"  [cloudflare:{model}] HTTP {r.status_code}" + (f" (ภาพอ้างอิง {len(refs)} ภาพ)" if refs else ""))
     if r.status_code in (401, 403, 404):
         raise FatalAPIError(f"HTTP {r.status_code}: {r.text[:200]}")
+    if r.status_code in (400, 422) and ("flagged" in r.text or '"code":3030' in r.text):
+        # v6.3.2: ตัวกรองเนื้อหาของ Cloudflare ปัดภาพที่โมเดลเพิ่งสร้าง (ไม่เกี่ยวกับภาพอ้างอิง) -> ลองสร้างใหม่ได้
+        raise RuntimeError(f"Cloudflare content filter flagged output (HTTP {r.status_code}): {r.text[:150]}")
     if refs and r.status_code in (400, 422):
         raise FatalAPIError(
             f"HTTP {r.status_code} จากคำขอที่มีภาพอ้างอิง: {r.text[:300]} | ตรวจขนาดภาพอ้างอิง (CHAR_REF_MAX_SIDE ต้อง < 512) "

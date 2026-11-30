@@ -58,6 +58,25 @@ TAIL_PAD = float(os.getenv("AUDIO_TAIL_PAD", "0.2"))  # วินาที: เ�
 
 MIN_TOTAL_WARN, MAX_TOTAL_WARN = 35.0, 95.0
 MIN_TOTAL_HARD, MAX_TOTAL_HARD = 15.0, 150.0
+RESUME = os.getenv("RESUME_FROM_WIP") == "1"  # v6.3.2: ทำต่อจากรอบที่ล้ม (ตั้งโดย scripts/wip.py)
+
+
+def voice_already_done(data: dict) -> bool:
+    """เสียงครบแล้วจากรอบก่อน: script.json มีผลขั้น 2, ไฟล์เสียงทุกฉากอยู่ครบ และความยาวรวมอยู่ในขอบเขตปลอดภัย"""
+    try:
+        total = float(data.get("total_duration") or 0)
+        if not data.get("voice_provider") or not (MIN_TOTAL_HARD <= total <= MAX_TOTAL_HARD):
+            return False
+        scenes = data.get("scenes") or []
+        if not scenes:
+            return False
+        for s in scenes:
+            p = pathlib.Path(str(s.get("audio", "")))
+            if not (p.is_file() and p.stat().st_size > 1000 and float(s.get("duration") or 0) > 0.3):
+                return False
+        return True
+    except Exception:
+        return False
 
 
 def probe_duration(path: pathlib.Path) -> float:
@@ -360,6 +379,9 @@ def main():
     data = json.loads(script_path.read_text(encoding="utf-8"))
     scenes = data["scenes"]
     test = "--test" in sys.argv
+    if RESUME and not test and voice_already_done(data):
+        print(f"[resume] เสียงครบแล้วจากรอบก่อน ({data.get('voice_provider')}, {data['total_duration']} วิ) ข้ามขั้นสร้างเสียง")
+        return
     if test:
         scenes = pick_test_scenes(scenes)
         print(f"[โหมดทดสอบเสียง] ฉากที่ใช้: {[s['id'] for s in scenes]} | Natural Emotional Narration")
@@ -401,6 +423,12 @@ def main():
     print(f"เสร็จขั้น 2 ({provider_used}) | ความยาวรวม {total:.2f} วินาที")
 
     if not (MIN_TOTAL_HARD <= total <= MAX_TOTAL_HARD):
+        # v6.3.2: บทนี้ใช้ไม่ได้ (สั้น/ยาวเกิน) -> บอกระบบ resume ให้ทิ้งบทนี้ รอบหน้าจะเขียนบทใหม่แทนที่จะทำต่อจากบทเสีย
+        try:
+            (OUT / "wip").mkdir(parents=True, exist_ok=True)
+            (OUT / "wip" / "discard").write_text(f"audio length {total}s out of bounds\n", encoding="utf-8")
+        except OSError:
+            pass
         sys.exit(f"ความยาวเสียงรวม {total} วิ ออกนอกขอบเขตปลอดภัย ({MIN_TOTAL_HARD}-{MAX_TOTAL_HARD} วิ)")
     if not (MIN_TOTAL_WARN <= total <= MAX_TOTAL_WARN):
         print(f"WARNING: ความยาวรวม {total} วิ นอกช่วงเป้าหมาย {MIN_TOTAL_WARN}-{MAX_TOTAL_WARN} วิ")

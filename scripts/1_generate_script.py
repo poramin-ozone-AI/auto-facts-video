@@ -654,7 +654,29 @@ def with_feedback(prompt: str, errs: list[str]) -> str:
     )
 
 
+def resume_existing_script() -> bool:
+    """v6.3.2: ทำต่อจากรอบที่ล้ม — ถ้าระบบ resume เปิดอยู่ (RESUME_FROM_WIP=1) และมี script.json ที่ใช้ได้ ใช้บทเดิม ไม่เรียก AI ซ้ำ"""
+    if os.getenv("RESUME_FROM_WIP") != "1":
+        return False
+    try:
+        d = json.loads((OUT / "script.json").read_text(encoding="utf-8"))
+        ok = bool(str(d.get("topic", "")).strip()) and isinstance(d.get("scenes"), list) and len(d["scenes"]) > 0
+    except Exception:
+        return False
+    if not ok:
+        return False
+    if not (OUT / "post_info.txt").exists():
+        try:
+            write_post_info(d)
+        except Exception as e:
+            print(f"WARNING: สร้าง post_info.txt ใหม่ไม่ได้ ({e})")
+    print(f"[resume] ใช้บทเดิมจากรอบก่อน ข้ามขั้นเขียนบท | หัวข้อ: {d.get('topic')} | {len(d['scenes'])} ฉาก")
+    return True
+
+
 def main():
+    if resume_existing_script():
+        return
     all_history = HISTORY.read_text(encoding="utf-8").strip().splitlines() if HISTORY.exists() else []
     history = all_history[-60:]
     plan = todays_content_plan()
