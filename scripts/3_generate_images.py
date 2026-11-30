@@ -210,6 +210,14 @@ def finalize_image(raw: pathlib.Path, final: pathlib.Path) -> None:
         sys.exit(f"ขนาดภาพสุดท้ายผิด: {final}")
 
 
+def final_image_ok(path: pathlib.Path) -> bool:
+    """v6.3.2: ภาพสุดท้ายของฉากนี้จากรอบก่อนใช้ได้ไหม (ไฟล์มี เปิดได้ และขนาดตรง 9:16)"""
+    try:
+        return path.is_file() and path.stat().st_size > MIN_IMAGE_BYTES and check_image_file(path) == (W, H)
+    except Exception:
+        return False
+
+
 def select_scenes(data: dict, test: bool) -> list[dict]:
     scenes = data["scenes"]
     if not test:
@@ -248,10 +256,18 @@ def main():
     scenes = select_scenes(data, test)
     provider = f"cloudflare:{CF_MODEL}"
 
+    resume = os.getenv("RESUME_FROM_WIP") == "1" and not test
+    skipped = 0
     for s in scenes:
         print(f"ฉาก {s['id']}")
         raw = IMG / f"raw_{int(s['id']):02d}.png"
         final = IMG / f"scene_{int(s['id']):02d}.png"
+        if resume and final_image_ok(final):
+            print("  [resume] มีภาพฉากนี้จากรอบก่อนแล้ว ข้าม (ไม่เรียก Cloudflare)")
+            s["image"] = str(final)
+            s["image_provider"] = provider
+            skipped += 1
+            continue
         prompt = build_prompt(s)
         char_ids = scene_characters(s)
         refs = [prepare_reference(c) for c in char_ids]
@@ -265,6 +281,8 @@ def main():
 
     if not test:
         script_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    if skipped:
+        print(f"[resume] ข้ามฉากที่มีภาพแล้ว {skipped}/{len(scenes)} ฉาก")
     print("เสร็จขั้น 3" + (" (โหมดทดสอบ)" if test else ""))
 
 
