@@ -33,7 +33,7 @@ jobs:
       GEMINI_FALLBACK_MODELS: "gemini-3.6-flash,gemini-3.5-flash-lite"
       GROQ_MODEL: "openai/gpt-oss-120b"
       GEMINI_TTS_MODEL: "gemini-3.8-flash-tts"
-      GEMINI_VOICE: "Orus"
+      GEMINI_VOICE: "Puck"
       GEMINI_TTS_DELAY: "31"
       GEMINI_TTS_FALLBACK_MODELS: ""    # v6.3.2: รุ่น TTS สำรองคั่นด้วย , (ว่าง = ไม่มี ถ้า 3.8 ใช้ไม่ได้จะสลับไป edge-tts)
       EDGE_VOICE: "th-TH-NiwatNeural"
@@ -47,8 +47,8 @@ jobs:
       IMAGE_MAX_ATTEMPTS: "5"           # v4.4: ไม่มีโมเดลสำรอง Klein ล้มเหลวจริง = รันนั้นล้ม จึง retry หลายรอบ (error ทั่วไปต่อฉาก)
       IMAGE_RATE_LIMIT_RETRIES: "4"     # จำนวนครั้งที่รอแล้วลองใหม่เมื่อเจอ 429
       IMAGE_RATE_LIMIT_WAIT: "60"       # วินาทีรอ 429 ครั้งแรก (ครั้งถัดไปรอ 2x, 3x, ... สูงสุด 300)
-      IMAGE_PROMPT_MAX_CHARS: "2000"    # v6.3.2: งบความยาว prompt ภาพ (ตัวอักษร) เกินแล้วตัดเฉพาะคำแนะนำเสริม ค่าเดียวกับค่าเริ่มต้นในโค้ด
-      IMAGE_DETAIL_LEVEL: "standard"   # rich = รายละเอียดและมิติเมื่อเหมาะสม; standard = องค์ประกอบเรียบง่าย; ทั้งคู่ไม่บังคับจำนวนรายละเอียด
+      IMAGE_PROMPT_MAX_CHARS: "2400"    # v6.3.2: งบความยาว prompt ภาพ (ตัวอักษร) เกินแล้วตัดเฉพาะคำแนะนำเสริม ค่าเดียวกับค่าเริ่มต้นในโค้ด
+      IMAGE_DETAIL_LEVEL: "rich"       # rich = มิติ/แสงเงา/ระยะภาพชัดขึ้น; standard = ลดรายละเอียดเสริมแต่ยังคงมิติพื้นฐาน
       CHARACTERS_ENABLED: "1"           # v4.7: ตัวละครประจำคลิป OZONE + ORBI (ภาพอ้างอิงใน assets/characters/) ตั้ง "0" เพื่อปิดทั้งระบบ
       CHAR_REF_MAX_SIDE: "511"          # v4.7: ด้านยาวสุดของภาพอ้างอิง (พิกเซล) เอกสาร Cloudflare จำกัดภาพอ้างอิง < 512x512
       CHAR_REF_BG: "cream"              # v4.7: พื้นหลังที่แปะใต้ภาพอ้างอิงโปร่งใส (white | cream | black) ยังไม่ยืนยันว่า Cloudflare ตีความช่องโปร่งใสอย่างไร จึงแปะพื้นให้เอง
