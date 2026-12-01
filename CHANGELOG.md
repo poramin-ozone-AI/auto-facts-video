@@ -1,3 +1,35 @@
+# v6.8.1 (2026-12-01) — Image Prompt Fixes
+
+- ฟิลด์ `main_subject`, `visual_action`, `must_show`, `color_mood`, `visual_continuity`, `character_action` ต้องเป็นอังกฤษ: เปลี่ยน placeholder ใน JSON ตัวอย่างเป็นอังกฤษ เพิ่มกฎใน `1_generate_script.py` และ `build_prompt` ทิ้งค่าที่มีอักษรไทยพร้อม WARNING
+- ตัด `must_show_text` ทั้งระบบ (ไม่ส่งเข้า prompt ภาพ, ไม่อยู่ใน JSON ตัวอย่าง, `prepare_script` ลบทิ้ง) เพราะ `4_render_video.py` ไม่มีฟีเจอร์ใส่ข้อความ; รวมกฎข้อความให้ตรงกัน: ภาพสะอาด ยกเว้นสัญลักษณ์/สูตรวิทยาศาสตร์ที่ฉากต้องใช้ เช่น O₂
+- รวมคำสั่งมิติ/แสงเงา (เดิมซ้ำ 4 ที่) เป็นบล็อกสไตล์เดียว ย่อ `character_instruction` และย้าย `character_action` เป็น mandatory; prompt ตัวอย่างฉาก 1 จาก 3,324 เหลือราว 2,340 ตัวอักษร (งบ 2,400) ทำให้ color_mood/continuity ยังเข้า prompt
+- เขียน prompt ภาพเป็นเชิงบวกทั้งหมด (ตัด no/never/without/not เช่น "no flat icon", "Never flatten", "No decorative typography")
+- ฉาก 1 (`hero_center`): ตัวละครเป็นตัวประกอบ เล็กกว่าวัตถุหลัก ไม่ใช่ "ตัวใหญ่กลางภาพ" แก้ให้ตรงกันทั้ง `style.py` และ `1_generate_script.py`
+- ไม่เปลี่ยน API/provider/model, TTS, subtitle, render, workflow หรือ resume; ยังไม่ได้ทดสอบกับ Cloudflare API จริง ต้องรัน test mode และตรวจภาพด้วยสายตา
+
+# v6.8 (2026-12-01) — Depth & Volume Rendering Upgrade
+
+- ปรับสไตล์ภาพเป็น **dimensional watercolor**: สีน้ำเป็นสื่อการลงสี ไม่ใช่การบังคับให้วัตถุเป็นภาพแบน
+- เพิ่มคำสั่งบังคับด้านปริมาตรวัตถุ ความหนา ระนาบด้านหน้า/ด้านข้าง และความสัมพันธ์ของชิ้นส่วน
+- เพิ่มคำสั่งแสงทิศทางเดียว เงาบนรูปทรง เงาตกกระทบ และ ambient occlusion เพื่อเพิ่มมิติ
+- ยกระดับกล้องที่เลือกตามฉากให้เป็นคำสั่งหลัก ไม่ใช่คำแนะนำเสริมที่อาจถูกตัดเมื่อ Prompt ยาว
+- เปลี่ยนค่าเริ่มต้น `IMAGE_DETAIL_LEVEL` จาก `standard` เป็น `rich` ทั้งในโค้ดและ GitHub Actions; `standard` ยังคงมีมิติพื้นฐาน
+- คง Cloudflare FLUX.2 klein 4B, provider, API, ตัวละคร, ขนาดภาพ, TTS, subtitle, render และ resume เดิม
+- ไม่เพิ่ม Vision AI หรือ API ที่มีค่าใช้จ่าย; Visual QC ยังคงต้องตรวจด้วยสายตา
+- เพิ่มเกณฑ์ QC สำหรับความลึก มุมมอง แสงเงา และรูปทรงวัตถุ
+- ยังไม่ได้ยืนยันผลจาก Cloudflare API จริง; ต้องรัน test mode และเปรียบเทียบภาพก่อน/หลัง
+
+# v6.7 (2026-12-01) — Visual Storytelling & Image Relevance
+
+- เพิ่ม Scene Visual Intent ต่อฉาก: `visual_intent`, `main_subject`, `visual_action`, `must_show`, `must_show_text`; บทเก่ายังทำงานได้โดยอนุมาน intent จาก narration/image_prompt
+- เพิ่มรูปแบบภาพ 6 แบบ: Object Focus, Scientific Illustration, Cross Section, Process Visualization, Scale Comparison, Environmental Context
+- ปรับ Prompt ภาพให้ยึดวัตถุ/เหตุการณ์ที่ narration กล่าวโดยตรง มีจุดสนใจหลักเดียว อ่านออกบนหน้าจอมือถือ ลดองค์ประกอบตกแต่งและภาพเชิงบรรยากาศที่ไม่ช่วยอธิบาย
+- เพิ่ม Relevant Text Only: ห้ามอักษรสุ่ม/ข้อความตกแต่ง/ป้ายปลอม/โลโก้/ลายน้ำ; อนุญาตสูตร สัญลักษณ์ หน่วย หรือป้ายสั้นที่เกี่ยวข้องและระบุไว้เท่านั้น; แนะนำเรนเดอร์ข้อความภายหลัง
+- ปรับ OZONE/ORBI ให้เป็นตัวประกอบ ไม่บังหรือแย่งจุดสนใจ และให้ใช้ `characters: []` เมื่อฉากต้องเน้นวัตถุ/โครงสร้าง/กระบวนการ
+- ปรับ `style.py` ให้ประกอบ Visual Intent และข้อมูลวัตถุ/การกระทำ/องค์ประกอบ/ข้อความที่จำเป็นเข้า Prompt โดยไม่ตัด Scene facts และ IDENTITY LOCK
+- อัปเดต README และเอกสารข้อจำกัด QC
+- ไม่เปลี่ยน API/provider/model, TTS, subtitle, render, image dimensions, workflow, resume หรือ technical QC; ไม่มีการเพิ่ม Vision AI semantic QC หรือค่าใช้จ่าย API
+
 # v6.6.1 (2026-11-30) — Release Body, History Order, Thai Topic Matching
 
 - Release ใช้ `output/post_info.txt` เป็นเนื้อหา (ชื่อคลิป + คำอธิบาย + แฮชแท็ก) แทนข้อความคงที่; ไม่มีผลกับไฟล์ `output.mp4`
@@ -156,3 +188,10 @@
 - เปลี่ยน 8–12 ฉากเป็นเป้าหมายทั่วไป ไม่ใช่ข้อบังคับ; ถอดการปฏิเสธบทจาก Validator เมื่อจำนวนฉากอยู่นอกช่วง
 - ไม่เพิ่มบริการ API, ขั้นตอน QC, Fact Checker อัตโนมัติ หรือ workflow ใหม่; คง `source_hint` สำหรับผู้ใช้ตรวจสอบเอง
 - อัปเดต README และ PROJECT_SPEC ให้ v5.9 เป็นข้อกำหนดปัจจุบัน และคงข้อมูลรุ่นเก่าไว้เป็นประวัติ
+
+## 2026-12-01 — เปลี่ยนเสียง Gemini TTS เริ่มต้นเป็น Puck
+- เปลี่ยนค่าเริ่มต้น `GEMINI_VOICE` ในสคริปต์และ GitHub Actions จาก Orus เป็น Puck
+- ตัดคำสั่งที่บังคับรักษาอัตลักษณ์/โทนเสียง Orus ออกจาก TTS base style; คงคำสั่งภาษาไทยชัดเจนและอ่านบทตรงต้นฉบับ
+- คงระบบตีความอารมณ์ตามเนื้อหา, voice fingerprint/cache, Resume, retry, fallback และการประมวลผลเสียงเดิม
+- อัปเดต README ให้ตรงกับเสียงเริ่มต้นใหม่
+- ยังไม่ได้เรียก Gemini API, Commit, Push หรือรัน GitHub Actions
