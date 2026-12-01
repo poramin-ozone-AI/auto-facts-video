@@ -1,7 +1,7 @@
 """ขั้น 2: สร้างเสียงพากย์ทีละฉาก + วัดความยาวจริง -> output/audio/*.mp3 และอัปเดต script.json
 
 ลำดับการทำงานตามสเปกข้อ 6.2:
-1. พยายามสร้างทั้งคลิปด้วย Gemini TTS ก่อน (เสียงหลักเริ่มต้น: Orus)
+1. พยายามสร้างทั้งคลิปด้วย Gemini TTS ก่อน (เสียงหลักเริ่มต้น: Puck)
    - เว้นระยะระหว่างฉาก >= 31 วินาที เพื่อไม่ชนโควตาฟรี (~2 RPM)
    - แปลงเสียงจาก response (รองรับทั้ง PCM ดิบ 24kHz 16-bit mono และ audio container) เป็น MP3
 2. หากฉากใดฉากหนึ่งล้มเหลวครบโควตา retry -> ล้างไฟล์เสียง Gemini แล้วสร้างใหม่ทั้งคลิปด้วย edge-tts
@@ -15,7 +15,7 @@
     (เลือกรุ่นที่ใช้ได้จากฉากแรก แล้วใช้รุ่นเดียวกันทั้งคลิปเพื่อให้เสียงเหมือนกันตลอด)
     หมายเหตุ: gemini-3.8-flash-lite-tts ไม่รองรับภาษาไทย จึงไม่ใส่เป็นรุ่นสำรอง ถ้า 3.8 ใช้ไม่ได้ระบบจะสลับไป edge-tts
     รุ่นเก่า gemini-3.1-flash-tts-preview และ gemini-2.5-flash-preview-tts ปิดแล้ว 17 พ.ย. 2026 (โค้ดไม่รองรับรูปแบบของรุ่น preview อีกต่อไป)
-  - GEMINI_VOICE     (ค่าเริ่มต้น: Orus; ตัวเลือกอื่น: Charon, Algenib, Schedar, Fenrir, Puck)
+  - GEMINI_VOICE     (ค่าเริ่มต้น: Puck; สามารถเปลี่ยนเป็นเสียง Gemini TTS อื่นได้)
   - GEMINI_TTS_DELAY (ค่าเริ่มต้น: 31 วินาที)
   - EDGE_VOICE       (ค่าเริ่มต้น: th-TH-NiwatNeural)
   - VOICE_RATE       (ค่าเริ่มต้น: +0%  v3.7 ปรับจาก -8% ให้ใกล้จังหวะ Gemini ที่เร็วขึ้น ปรับได้หลังฟังจริง)
@@ -50,7 +50,7 @@ GEMINI_TTS_FALLBACKS = [
 ]
 GEMINI_TTS_MODELS = [GEMINI_TTS_MODEL] + [m for m in GEMINI_TTS_FALLBACKS if m != GEMINI_TTS_MODEL]
 USED_TTS_MODEL = None
-GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Orus")
+GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Puck")
 GEMINI_TTS_DELAY = float(os.getenv("GEMINI_TTS_DELAY", "31"))
 
 EDGE_VOICE = os.getenv("EDGE_VOICE", os.getenv("VOICE", "th-TH-NiwatNeural"))
@@ -66,17 +66,23 @@ VOICE_MANIFEST = AUD / ".voice_resume.json"
 
 
 def voice_already_done(data: dict) -> bool:
-    """เสียงครบแล้วจากรอบก่อน: script.json มีผลขั้น 2, ไฟล์เสียงทุกฉากอยู่ครบ และความยาวรวมอยู่ในขอบเขตปลอดภัย"""
+    """เสียงครบแล้วจากรอบก่อน และ cache ต้องตรงกับผู้ให้บริการ/รุ่น/เสียง/บทปัจจุบัน"""
     try:
         total = float(data.get("total_duration") or 0)
-        if not data.get("voice_provider") or not (MIN_TOTAL_HARD <= total <= MAX_TOTAL_HARD):
+        provider = data.get("voice_provider")
+        if not provider or not (MIN_TOTAL_HARD <= total <= MAX_TOTAL_HARD):
             return False
         scenes = data.get("scenes") or []
         if not scenes:
             return False
-        for s in scenes:
-            p = pathlib.Path(str(s.get("audio", "")))
-            if not (p.is_file() and p.stat().st_size > 1000 and float(s.get("duration") or 0) > 0.3):
+        manifest = load_voice_manifest()
+        if manifest.get("provider") != provider:
+            return False
+        model = manifest.get("model") if provider == "gemini" else None
+        for idx, scene in enumerate(scenes):
+            previous_text = scenes[idx - 1].get("narration", "") if idx > 0 else ""
+            next_text = scenes[idx + 1].get("narration", "") if idx + 1 < len(scenes) else ""
+            if not cached_scene(scene, provider, model, manifest, previous_text, next_text):
                 return False
         return True
     except Exception:
@@ -267,11 +273,9 @@ class ModelUnavailable(Exception):
 
 
 TTS_BASE_STYLE_EN = (
-    "You are the same warm, deep, credible male documentary storyteller throughout the video. Preserve Orus's identity, "
-    "timbre, Thai accent, microphone distance and baseline pace. Speak natural Thai with clear articulation and "
-    "conversational phrasing. Stay truthful and restrained. Do not sound like an actor performing a role; do not exaggerate, shout, or whisper dramatically. "
+    "Speak natural Thai with clear articulation and conversational phrasing. "
     "Speak the narration verbatim; never add, omit, paraphrase, or reorder words. "
-    "Use natural pauses, emphasis and intonation only to clarify meaning; do not alter speed just to create emotion."
+    "Use natural pauses and intonation to clarify meaning."
 )
 
 

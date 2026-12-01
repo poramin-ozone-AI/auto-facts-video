@@ -1,8 +1,14 @@
 import os
 import re
 
-"""Style and scene prompt builder for storybook watercolor illustrations.
+"""Style and scene prompt builder for storybook watercolor illustrations. v6.8: dimensional watercolor, depth and volume rendering.
 
+v6.8.1: แก้ prompt ภาพ 5 จุด
+  - ฟิลด์ main_subject/visual_action/must_show/color_mood/visual_continuity/character_action ต้องเป็นอังกฤษ (ข้อความไทยถูกทิ้งพร้อม WARNING)
+  - ไม่ส่ง must_show_text เข้า prompt ภาพ (ภาพสะอาด ยกเว้นสัญลักษณ์/สูตรวิทยาศาสตร์ที่ฉากต้องใช้) และตัดฟิลด์ออกจากบท
+  - รวมคำสั่งมิติ/แสงเงาเป็นบล็อกเดียว ย่อ character_instruction ย้าย character_action เป็น mandatory (prompt ≤ 2400)
+  - เขียนคำสั่งทั้งหมดเป็นเชิงบวก (ไม่มี no/never/without)
+  - ฉาก 1 (hero_center): ตัวละครเป็นตัวประกอบ เล็กกว่าวัตถุหลักเสมอ ตรงกับกฎใน 1_generate_script.py
 v4.7: ตัวละครประจำคลิป 2 ตัว (OZONE เด็กชายนักสำรวจ + ORBI หุ่นยนต์ลอยตัวคู่ใจ)
   - รูปลักษณ์มาจาก "ภาพอ้างอิง" (assets/characters/*.png ส่งเข้า FLUX.2 klein ผ่าน input_image_N) + ข้อความอธิบายสั้นๆ ใน CHARACTERS
     AI เขียนบทไม่ต้องบรรยายหน้าตา/ชุดของตัวละคร เขียนเฉพาะท่าทาง สีหน้า และตำแหน่งตามเนื้อหา (ระบบใส่รูปลักษณ์ให้เอง)
@@ -32,30 +38,36 @@ the style asks for, and how detailed the script writer's image_prompt must be (s
 """
 
 _STYLE_BASE = (
-    "Pastel watercolor storybook illustration, delicate dark-brown ink lines, translucent washes, "
-    "subtle paper grain, soft natural light, full-bleed edge-to-edge canvas. "
+    "Dimensional watercolor illustration: translucent washes, fine dark-brown ink details, subtle paper grain, "
+    "solid volumetric forms with rounded thickness and overlapping parts, distinct foreground, subject and background. "
+    "Full-bleed canvas. "
 )
 # OZONE/ORBI retain their chibi designs; other living things and surrounding objects keep real forms.
 _STYLE_LIVING = (
-    "OZONE and ORBI retain their chibi designs. All other living things keep realistic species-specific "
-    "anatomy, proportions, markings and limb counts; surrounding objects keep their true shapes and structure. "
+    "OZONE and ORBI keep their chibi designs; all other living things and objects keep realistic "
+    "species-specific anatomy, proportions, markings, limb counts and structure. "
 )
 # Nonliving subjects retain realistic forms, materials and structure; watercolor is the rendering medium.
 _STYLE_NONLIVING = (
-    "Keep true real-world shapes, proportions, materials and structure; simplify faithfully without distortion. "
+    "Real-world shape, proportions, materials and connected mechanical structure, "
+    "with visible thickness and distinct front and side planes. "
 )
 _DEPTH = {
-    "rich": "One clear focal point, restrained foreground/background depth and a relevant supporting setting. ",
-    "standard": "One clear focal point and a simple, uncluttered relevant background. ",
+    "rich": (
+        "One directional key light with form shading, cast and contact shadows, ambient occlusion and material highlights. "
+    ),
+    "standard": (
+        "One directional light with form shading and contact shadows. "
+    ),
 }
-_STYLE_TAIL = "Natural perspective and undistorted proportions."
+_STYLE_TAIL = "Natural perspective, coherent space, undistorted proportions."
 
 
 def resolve_detail_level() -> str:
-    raw = os.getenv("IMAGE_DETAIL_LEVEL", "standard").strip().lower() or "standard"
+    raw = os.getenv("IMAGE_DETAIL_LEVEL", "rich").strip().lower() or "rich"
     if raw not in _DEPTH:
-        print(f"WARNING: IMAGE_DETAIL_LEVEL '{raw}' ไม่ถูกต้อง (ใช้ได้: standard, rich) -> ใช้ standard")
-        return "standard"
+        print(f"WARNING: IMAGE_DETAIL_LEVEL '{raw}' ไม่ถูกต้อง (ใช้ได้: standard, rich) -> ใช้ rich")
+        return "rich"
     return raw
 
 
@@ -107,10 +119,9 @@ CAMERA_GUIDANCE = {
 # Keep important information clear of the subtitle band without forcing every subject
 # into the same center position. Character placement rules remain authoritative.
 SAFE_AREA_GUIDANCE = (
-    "Vertical 9:16 composition; keep the main subject fully inside the frame, "
-    "keep faces and essential details clear of the lower 18% subtitle band; recurring characters may keep their assigned placement, "
-    "but their faces must remain unobstructed. "
-    "No text, labels, numbers, borders or watermarks."
+    "Vertical 9:16, main subject fully inside the frame, faces and essential details above the lower 18% subtitle band. "
+    "Blank, clean surfaces and backgrounds; the only lettering is a scientific symbol or formula the scene requires, "
+    "such as O\u2082."
 )
 
 # IDENTITY LOCK: รูปแบบที่บังคับ = บรรทัดแยก  IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]
@@ -229,18 +240,19 @@ def scene_characters(scene: dict) -> list[str]:
     return normalize_characters(scene.get("characters"))
 
 
-# v5.2: เหลือ 2 ตำแหน่ง: hero_center (ฉากที่ 1 ตัวใหญ่กลางภาพ คุยกับคนดูตอนเปิด HOOK) และ bottom_left (ฉากอื่น: OZONE มุมซ้ายล่างตัวเล็ก)
+# v5.2: เหลือ 2 ตำแหน่ง: hero_center (ฉากที่ 1 อยู่ใกล้กลางภาพ) และ bottom_left (ฉากอื่น: OZONE มุมซ้ายล่าง)
+# v6.8.1: ตัวละครเป็นตัวประกอบทุกฉากรวมฉาก 1: เล็กกว่าวัตถุหลักเสมอ (ไม่ใช่ "ตัวใหญ่กลางภาพ")
 # เดิม (v4.8-v5.1) มี left_edge/top_peek ทำให้ OZONE ลอยอยู่มุมซ้ายบนแปลกๆ จึงตัดออก; ห้ามมุมขวาล่างเพราะเป็นที่ของปุ่มแพลตฟอร์ม
 # ซับไตเติลทับขาตัวละครได้ แต่ต้องไม่ปิดหน้า (bottom_left อยู่เหนือขอบล่างสุด)
 PLACEMENTS = {
-    "hero_center": "Hero framing: the characters are large, close to the camera and centered, faces clearly visible",
+    "hero_center": "Hero framing: characters near the center, clearly smaller than the main subject",
     "bottom_left": "Place the characters at medium size on the left side of the scene, standing on the same ground and in the same light as the main subject, full body visible, heads around the middle of the frame",
 }
 PLACEMENT_ORDER = list(PLACEMENTS)  # hero_center ใช้เฉพาะฉากฮุก (ฉากที่ 1)
 # v5.2: ฉากที่ไม่ใช่ฉาก 1 -> OZONE ยืนมุมซ้ายล่างบนพื้นเสมอ ส่วน ORBI วางตำแหน่งอิสระ (ลอยห่างวัตถุหลัก สีหน้าสงสัย)
 OZONE_BOTTOM_LEFT = "OZONE stands on the ground at the left, medium size, full body, face clearly visible, looking toward the main subject"
 ORBI_FREE = "Exactly one ORBI floats close beside OZONE at shoulder height, looking toward the main subject"
-NEVER_ZONE = "nothing important in the bottom-right corner"
+NEVER_ZONE = "The bottom-right corner holds calm background only."
 # คำที่ห้ามอยู่ใน image_prompt ของฉากที่มีตัวละคร (มุมขวาล่าง)
 BOTTOM_RIGHT_RE = re.compile(
     r"\b(?:bottom|lower)[\s-]*right\b|\bright[\s-]*(?:bottom|lower)\b|\bbottom[\s-]*right[\s-]*corner\b", re.I)
@@ -256,19 +268,19 @@ def normalize_placement(value, scene_id: int = 1) -> str:
 
 def character_instruction(ids: list[str], placement: str = "hero_center") -> str:
     """ประโยคกำกับให้โมเดลใช้ตัวละครจากภาพอ้างอิงที่แนบ (เรียงตาม ids ตรงกับลำดับภาพที่ส่งจริง)
-    hero_center: ตัวละครทุกตัวตัวใหญ่กลางภาพ; bottom_left: OZONE มุมซ้ายล่าง (ยืนบนพื้น) ส่วน ORBI ตำแหน่งอิสระ"""
+    hero_center: ตัวละครอยู่ใกล้กลางภาพแต่เป็นตัวประกอบ เล็กกว่าวัตถุหลัก; bottom_left: OZONE มุมซ้ายล่าง (ยืนบนพื้น) ส่วน ORBI ตำแหน่งอิสระ"""
     if not ids:
         return ""
     ordinals = ["first", "second", "third", "fourth"]
     parts = [
-        f"the {ordinals[i]} attached reference image shows {CHARACTERS[cid]['name']}, {CHARACTERS[cid]['desc']}"
+        f"{ordinals[i]} image is {CHARACTERS[cid]['name']}, {CHARACTERS[cid]['desc']}"
         for i, cid in enumerate(ids)
     ]
     head = (
-        "Draw the recurring characters exactly as in the attached reference images (same design, colors, outfit): "
+        "Characters follow the attached reference images (design, colors, outfit): "
         + "; ".join(parts)
-        + ". Use only the characters, not the reference backgrounds: paint the scene's own background and ground behind them. "
-        "Each character appears exactly once. Pose and expression follow the scene. "
+        + ". Paint the scene's own background and ground around them. Each appears once, pose and expression follow "
+        "the scene. They are small supporting guides beside the main subject, which stays the largest, fully visible focal point. "
     )
     if placement == "bottom_left":
         pos = []
@@ -279,12 +291,12 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
         place = ". ".join(pos)
     else:
         place = PLACEMENTS["hero_center"]
-    return head + place + ", " + NEVER_ZONE + "."
+    return head + place + ". " + NEVER_ZONE
 
 
 # v4.2: คำที่ทำให้โมเดลภาพเติมความน่ารัก/หน้าตาให้ของทุกอย่าง -> ตัดออกจากคำบรรยายฉากและ IDENTITY LOCK
 # (ความน่ารักของสิ่งมีชีวิตมาจาก STYLE ส่วน _STYLE_LIVING อยู่แล้ว)
-MAX_PROMPT_CHARS = int(os.getenv("IMAGE_PROMPT_MAX_CHARS", "2000"))
+MAX_PROMPT_CHARS = int(os.getenv("IMAGE_PROMPT_MAX_CHARS", "2400"))
 CUTE_WORDS_RE = re.compile(
     r"\b(?:kawaii|chibi|cute|cutest|adorable|whimsical(?:ly)?|charming(?:ly)?|delightful(?:ly)?|playful(?:ly)?|friendly|anthropomorphic|personified)\b[,]?\s*",
     re.I,
@@ -295,6 +307,55 @@ def strip_cute_words(text: str) -> str:
     cleaned = CUTE_WORDS_RE.sub("", str(text))
     cleaned = re.sub(r"\bin\s+(?:a\s+)?(?:pastel\s+)?(?:style\s+)?watercolor\.?$", "", cleaned.strip(), flags=re.I)
     return re.sub(r"\s+", " ", cleaned).strip()
+
+
+
+# v6.7: Scene Visual Intent — explicit scene fields take priority; narration provides a safe fallback.
+VISUAL_INTENTS = {
+    "object_focus": "Object Focus: isolate the exact main object and show its defining real-world shape and details.",
+    "scientific_illustration": "Scientific Illustration: explain the scientific concept with accurate structures and relationships, every part factually grounded.",
+    "cross_section": "Cross-section: reveal the relevant internal layers or structures with clear boundaries and scientifically plausible proportions.",
+    "process_visualization": "Process Visualization: show the specific action or transformation described, with a clear before/after state or directional sequence.",
+    "scale_comparison": "Scale Comparison: show the compared subjects at a truthful relative scale.",
+    "environmental_context": "Environmental Context: show the real setting that explains where or under what conditions the subject exists.",
+}
+VISUAL_INTENT_ALIASES = {
+    "object": "object_focus", "object_focus": "object_focus",
+    "scientific": "scientific_illustration", "scientific_illustration": "scientific_illustration",
+    "cross_section": "cross_section", "cutaway": "cross_section",
+    "process": "process_visualization", "process_visualization": "process_visualization",
+    "scale": "scale_comparison", "scale_comparison": "scale_comparison",
+    "environment": "environmental_context", "environmental_context": "environmental_context",
+}
+
+def infer_visual_intent(scene: dict) -> str:
+    """Choose a scene treatment from explicit metadata, then narration/image description."""
+    explicit = str(scene.get("visual_intent", "")).strip().lower().replace("-", "_").replace(" ", "_")
+    if explicit in VISUAL_INTENT_ALIASES:
+        return VISUAL_INTENT_ALIASES[explicit]
+    text = " ".join(str(scene.get(k, "")) for k in ("narration", "voiceover", "text", "image_prompt")).lower()
+    if any(k in text for k in ("ตัดขวาง", "ภายใน", "ชั้นเนื้อเยื่อ", "alveoli", "cross-section", "cross section", "inside the")):
+        return "cross_section"
+    if any(k in text for k in ("เปลี่ยนสถานะ", "กระบวนการ", "หมุน", "ไหล", "เกิดขึ้น", "ระเหย", "แปรสภาพ", "process", "transforms", "flows", "rotates")):
+        return "process_visualization"
+    if any(k in text for k in ("เปรียบเทียบ", "ใหญ่กว่า", "เล็กกว่า", "ขนาด", "เท่าของ", "compare", "scale")):
+        return "scale_comparison"
+    if any(k in text for k in ("บรรยากาศ", "ระบบนิเวศ", "สภาพแวดล้อม", "บนโลก", "ในอวกาศ", "atmosphere", "habitat", "environment")):
+        return "environmental_context"
+    if any(k in text for k in ("โมเลกุล", "อะตอม", "แรง", "พลังงาน", "เซลล์", "โครงสร้าง", "molecule", "atom", "cell", "structure")):
+        return "scientific_illustration"
+    return "object_focus"
+
+THAI_RE = re.compile(r"[\u0E00-\u0E7F]")
+
+
+def english_field(value, name: str = "", scene_id=None) -> str:
+    """ฟิลด์ที่ส่งเข้าโมเดลภาพต้องเป็นอังกฤษ: ข้อความที่มีอักษรไทยถูกทิ้งพร้อม WARNING (ไม่ปนไทย-อังกฤษใน prompt)"""
+    text = re.sub(r"\s+", " ", str(value or "")).strip().rstrip(".")
+    if text and THAI_RE.search(text):
+        print(f"WARNING: ฉาก {scene_id} ฟิลด์ {name} เป็นภาษาไทย -> ไม่ส่งเข้า prompt ภาพ (ต้องเป็นอังกฤษ)")
+        return ""
+    return text
 
 
 def build_prompt(scene: dict) -> str:
@@ -317,26 +378,41 @@ def build_prompt(scene: dict) -> str:
         char_ids, normalize_placement(scene.get("placement"), scene.get("id", 1))
     )
     style = style_for(has_living)
+    visual_intent = infer_visual_intent(scene)
+    intent_instruction = VISUAL_INTENTS[visual_intent]
+    sid = scene.get("id")
+    main_subject = english_field(scene.get("main_subject", ""), "main_subject", sid)
+    visual_action = english_field(scene.get("visual_action", ""), "visual_action", sid)
+    must_show = scene.get("must_show", [])
+    if isinstance(must_show, str):
+        must_show = [must_show]
+    must_show = [english_field(x, "must_show", sid) for x in must_show][:4] if isinstance(must_show, (list, tuple)) else []
+    must_show = [x for x in must_show if x]
     angle = str(scene.get("camera_angle", "medium")).strip().lower()
     camera_instruction = CAMERA_GUIDANCE.get(angle, CAMERA_GUIDANCE["medium"])
-    mood = strip_cute_words(str(scene.get("color_mood", "")).strip())
-    continuity = strip_cute_words(str(scene.get("visual_continuity", "")).strip())
-    character_action = strip_cute_words(str(scene.get("character_action", "")).strip()) if char_ids else ""
-    # Mandatory information is never shortened. Optional guidance is appended in
-    # descending priority and omitted first when the prompt budget is reached.
+    mood = strip_cute_words(english_field(scene.get("color_mood", ""), "color_mood", sid))
+    continuity = strip_cute_words(english_field(scene.get("visual_continuity", ""), "visual_continuity", sid))
+    character_action = strip_cute_words(english_field(scene.get("character_action", ""), "character_action", sid)) if char_ids else ""
+    # v6.8.1: must_show_text is not sent to the image model (the renderer has no text overlay); the image stays clean.
+    # Mandatory information is never shortened. Style (dimension + lighting) is one merged block.
+    # Optional guidance is appended in descending priority and omitted first when the prompt budget is reached.
     mandatory = [
         f"Scene: {scene_desc}.",
+        f"Visual intent: {intent_instruction}",
+        f"Main subject: {main_subject}." if main_subject else "",
+        f"Required visible action: {visual_action}." if visual_action else "",
+        "Essential visible elements: " + "; ".join(must_show) + "." if must_show else "",
         identity_instruction,
         char_instruction,
+        f"Character action: {character_action}." if character_action else "",
+        camera_instruction,
         style,
         SAFE_AREA_GUIDANCE,
     ]
     prompt = re.sub(r"\s+", " ", " ".join(x for x in mandatory if x)).strip()
     optional_guidance = [
-        camera_instruction,
         f"Color mood: {mood}." if mood else "",
         f"Continuity: {continuity}." if continuity else "",
-        f"Character action: {character_action}." if character_action else "",
     ]
     for optional in optional_guidance:
         if not optional:

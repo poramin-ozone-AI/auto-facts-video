@@ -1,4 +1,4 @@
-"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json
+"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v6.7 Visual Intent)
 
 ผู้ให้บริการ: Gemini (หลัก, ลองหลายรุ่นตามลำดับ) -> Groq (สำรอง) ทั้งคู่มี free tier
 Secrets: GEMINI_API_KEY (จำเป็น), GROQ_API_KEY (แนะนำเป็นตัวสำรอง)
@@ -83,13 +83,13 @@ def character_prompt_parts() -> tuple[str, str]:
     rule = (
         f"- ตัวละคร: {o} (เด็กชายนักสำรวจชุดอวกาศ) และ {r} (หุ่นยนต์ลอยตัวกลม) ระบบแนบภาพอ้างอิงและกำหนดรูปลักษณ์เอง "
         "ไม่ต้องบรรยายหน้าตา/ชุด และไม่ต้องใส่ IDENTITY LOCK ให้สองตัวนี้\n"
-        "- ทุกฉากมี characters เป็นลิสต์ของ ozone/robot หรือ [] ใช้เมื่อช่วยอธิบายหรือเพิ่มความเป็นมิตร ไม่ต้องมีทุกคลิป "
-        "ฉากเน้นข้อเท็จจริง (ภาพตัดขวาง ภาพขยาย จำนวน ขนาด สัดส่วน) ใช้ [] ได้\n"
+        "- ทุกฉากมี characters เป็นลิสต์ของ ozone/robot หรือ [] ใช้เฉพาะเมื่อช่วยให้เข้าใจเรื่องหรือเพิ่มบริบทจริง ๆ; "
+        "ฉากที่วัตถุ/โครงสร้าง/กระบวนการต้องเด่น ให้ใช้ [] ห้ามใส่ตัวละครเพียงเพื่อให้ภาพมีตัวละคร\n"
         f"- เมื่อใช้ ให้เรียก {o}/{r} ด้วยชื่อตรงตัวใน image_prompt (ห้ามใช้คำว่า robot) ระบุท่าทาง การกระทำ ตำแหน่งตาม narration; "
         "ห้ามเพิ่มข้อเท็จจริง วัตถุ หรือเหตุการณ์ที่บทไม่พูดถึง และห้ามถือสิ่งของที่บทไม่กล่าวถึง (ท่า: ชี้ ดู ประหลาดใจ ยืนมอง)\n"
         f"- {r} มีได้ตัวเดียว ลอยกลางอากาศ สีหน้าเขียนเป็น \"{r}'s screen shows ...\" เน้นสงสัยแบบนักสำรวจ "
         "(curious wide round eyes, head tilted) เปลี่ยนเมื่อบทต้องการชัดเจน; narration เป็นเสียงผู้บรรยายคนเดียว ตัวละครไม่มีบทพูด\n"
-        "- ทุกฉากที่มีตัวละครเลือก placement: ฉาก 1 = hero_center (ตัวใหญ่กลางภาพ); ฉากอื่น = bottom_left "
+        "- ทุกฉากที่มีตัวละครเลือก placement: ฉาก 1 = hero_center (ตัวละครอยู่ใกล้กลางภาพ แต่เป็นตัวประกอบ เล็กกว่าวัตถุหลักเสมอ ห้ามบังหรือแย่งจุดโฟกัส); ฉากอื่น = bottom_left "
         f"({o} ยืนบนพื้นเดียวกับวัตถุหลักทางซ้าย ขนาดกลางเห็นเต็มตัว; {r} ลอยใกล้ระดับไหล่ มองจุดโฟกัส) "
         "ห้ามบังจุดโฟกัส เว้นมุมขวาล่างไว้ (ห้ามเอ่ยมุมขวาล่างใน image_prompt)\n"
         "- ฉากหลังต้องเป็นฉากของหัวข้อจริง ห้ามหาฉากทั่วไป (สวนสาธารณะ ทุ่งหญ้า) มาให้ตัวละครยืน"
@@ -113,7 +113,12 @@ def image_rules() -> str:
         "- ภาพ 9:16; เว้นช่วงล่าง ~18% สำหรับซับ ห้ามบังส่วนสำคัญ/ใบหน้า\n"
         "- เลือกมุมตามสาระ ไม่วนตามเลขฉาก: wide=บริบท, close_up/macro=รายละเอียด, top_down=ตำแหน่ง, side_profile=รูปทรง, low_angle=ความสูง, three_quarter=มิติ; ห้ามบิดสัดส่วน\n"
         "- ใช้แสง เงา และระยะเพิ่มมิติ; ไม่เติมของตกแต่งไร้เหตุผล\n"
-        "- จุดสนใจเดียว ลดสิ่งรบกวน; ไม่มีข้อความ ตัวเลข โลโก้ ลายน้ำ หรือกรอบ\n"
+        "- จุดสนใจเดียว ลดสิ่งรบกวน; พื้นผิว ป้าย ใบเรือ โล่ ผนัง และฉากหลังเป็นพื้นเรียบสะอาดไม่มีตัวหนังสือ โลโก้ ลายน้ำ หรือกรอบ (เขียนใน image_prompt เชิงบวก เช่น \"blank smooth sign\")\n"
+        "- ข้อความในภาพมีข้อยกเว้นเดียว: สัญลักษณ์/สูตรวิทยาศาสตร์ที่ narration กล่าวถึงและจำเป็นต่อความเข้าใจ เช่น O₂, CO₂, H₂O (ไม่เขียนตัวเลข คำ หรือประโยคอื่นบนภาพ); ข้อความอื่นไม่มีฟิลด์ให้ใส่และระบบไม่เรนเดอร์ให้\n"
+        "- ภาพต้องแทนสิ่งที่ narration กำลังกล่าวถึงโดยตรง ไม่ใช้ภาพบรรยากาศหรือวัตถุเชิงเปรียบเทียบแทนวัตถุจริง เว้นแต่ narration อธิบายอุปมาโดยตรง\n"
+        "- กำหนด visual_intent ให้เลือก object_focus / scientific_illustration / cross_section / process_visualization / scale_comparison / environmental_context ตามหน้าที่ของภาพ\n"
+        "- ระบุ main_subject เป็นวัตถุ/แนวคิดหลักหนึ่งอย่าง, visual_action เป็นการกระทำที่ต้องเห็น และ must_show เป็นองค์ประกอบจำเป็น 1–4 รายการ; ห้ามเติมข้อเท็จจริงที่ narration ไม่ได้กล่าว\n"
+        "- วัตถุหลักต้องมีขนาดเด่น อ่านรูปทรงออกในจอมือถือ รายละเอียดรองไม่แย่งจุดสนใจ และองค์ประกอบสนับสนุนไม่เกิน 3 อย่าง เว้นแต่ภาพอธิบายโครงสร้างจำเป็นต้องมีมากกว่า\n"
         "- สิ่งที่มองไม่เห็นจากภายนอก (ใต้ดิน ในร่างกาย จุลชีพ ใต้ทะเลลึก อะตอม) เริ่มด้วย cross-section cutaway view หรือ close-up macro view "
         "ภาพต่อเนื่องเต็มผืนชนทุกขอบ\n"
         "- ฉาก has_living=false ห้ามคำเกี่ยวกับหน้าตา/แขนขา/ความน่ารัก (eyes, face, mouth, cheeks, smile, arms, legs, cute ฯลฯ); "
@@ -131,7 +136,7 @@ def image_rules() -> str:
         "(ไม่ใช่คำกว้างอย่าง bird) ตามด้วยสี ลวดลาย สัดส่วน จุดเด่น แล้วคัดลอกคำต่อคำทุกฉาก "
         "เปลี่ยนได้เฉพาะท่าทาง กิจกรรม มุมกล้อง สภาพแวดล้อม; สิ่งใหม่ใช้ lock ใหม่; ใช้กับกลุ่มคน/สัตว์ได้; "
         "ของไม่มีชีวิตบรรยายเฉพาะรูปทรง สี วัสดุ ลวดลาย; แต่ละฉากบรรยายครบในตัว ห้ามใช้ \"same as previous image\"\n"
-        "- ห้ามมีตัวหนังสือ ตัวเลข เครื่องหมายคำพูด หรือบอลลูนคำพูดในภาพ; ป้าย ใบเรือ โล่ และผนังเป็นพื้นผิวเปล่า"
+        "- ไม่ใช้เครื่องหมายคำพูดหรือบอลลูนคำพูดในภาพ; ป้าย ใบเรือ โล่ และผนังเป็นพื้นผิวเปล่า (ยกเว้นสัญลักษณ์/สูตรวิทยาศาสตร์ตามกฎข้อความด้านบน)"
     )
     return common + detail + tail
 
@@ -248,6 +253,7 @@ PROMPT = """คุณเป็นนักเขียนบทคลิปส�
 {kw_rule}
 ภาพ (ทุกฉากต้องมีฟิลด์เหล่านี้):
 - image_prompt: ภาษาอังกฤษ แนวตั้ง 9:16 ตรง narration มีจุดโฟกัสหลักหนึ่งจุด
+- ฟิลด์ที่ส่งเข้าโมเดลภาพ ได้แก่ main_subject, visual_action, must_show, color_mood, visual_continuity, character_action ต้องเขียนเป็นภาษาอังกฤษทั้งหมด (ห้ามมีอักษรไทย) ขณะที่ narration เป็นไทย
 - camera_angle: wide_establishing | medium | close_up | macro | top_down | low_angle | side_profile | over_shoulder | three_quarter เลือกตามข้อมูลที่ต้องสื่อ ไม่วนตามเลขฉาก
 - color_mood: โทนสีน้ำพาสเทลสั้นๆ ให้ต่อเนื่องทั้งคลิป (ครีมอุ่น/มิ้นต์ ฯลฯ) ยกเว้นฉากอวกาศหรือใต้ดินที่เนื้อหาบังคับให้มืด
 - visual_continuity: เชื่อมกับฉากก่อนอย่างไร (ฉากแรก = establishing/เปิดเรื่อง) ฉากต่อเนื่องรักษาสถานที่ เวลา ทิศทาง ตำแหน่งวัตถุ ถ้าเปลี่ยนให้ระบุการเปลี่ยนผ่าน
@@ -258,7 +264,7 @@ PROMPT = """คุณเป็นนักเขียนบทคลิปส�
 
 ตอบเป็น JSON เท่านั้น ห้ามมีข้อความนอก JSON ใช้โครงสร้างนี้:
 {{"topic":"หัวข้อสั้นๆ", "title":"ชื่อคลิป", "description":"คำอธิบายใต้คลิป", "hashtags":["#แฮชแท็ก"], "source_hint":[],
-  "scenes":[{{"id":1, "narration":"ข้อความพากย์",{kw_field} "has_living":true,{char_field} "camera_angle":"wide_establishing", "color_mood":"warm cream and mint pastel", "visual_continuity":"Opening establishing view", "character_action":"OZONE introduces the main subject; ORBI looks curious", "image_prompt":"..."}}]}}"""
+  "scenes":[{{"id":1, "narration":"ข้อความพากย์",{kw_field} "has_living":true,{char_field} "visual_intent":"object_focus", "main_subject":"the single main object or concept, in English", "visual_action":"the action that must be visible, in English", "must_show":["essential visible element, in English"], "camera_angle":"wide_establishing", "color_mood":"warm cream and mint pastel", "visual_continuity":"Opening establishing view", "character_action":"OZONE introduces the main subject; ORBI looks curious", "image_prompt":"..."}}]}}"""
 
 
 class NonRetryable(Exception):
@@ -446,6 +452,7 @@ def prepare_script(d: dict) -> dict:
             if not isinstance(s.get(field), str):
                 s[field] = fallback
         s["image_prompt"] = str(s.get("image_prompt", "")).strip()
+        s.pop("must_show_text", None)  # v6.8.1: ไม่มีขั้นเรนเดอร์ข้อความ จึงไม่เก็บฟิลด์นี้
         s["characters"] = normalize_characters(s.get("characters")) if CHARACTERS_ENABLED else []
         # ฉาก 1 = hero_center เสมอ, ฉากอื่น = bottom_left (ปรับให้เองแทนการปฏิเสธบท)
         s["placement"] = ("hero_center" if i == 1 else normalize_placement(s.get("placement"), i)) if s["characters"] else ""

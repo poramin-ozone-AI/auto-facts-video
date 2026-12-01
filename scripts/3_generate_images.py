@@ -1,4 +1,4 @@
-"""ขั้น 3: สร้างภาพทีละฉาก -> output/images/*.png (720x1280 แนวตั้ง 9:16)
+"""ขั้น 3: สร้างภาพทีละฉาก -> output/images/*.png (720x1280 แนวตั้ง 9:16; v6.7 relevance-first prompts)
 
 v4.4: ใช้โมเดลเดียวคือ Cloudflare Workers AI FLUX.2 klein 4B (สั่ง 720x1280 ตรงๆ ด้วย multipart, ข้อความล้วนไม่ส่งภาพอ้างอิง)
   - ไม่มีตัวสำรอง (ตัด FLUX.1 schnell และ Pollinations ออก) ภาพทุกฉากจึงมาจากโมเดลเดียวกัน สไตล์สอดคล้องกัน
