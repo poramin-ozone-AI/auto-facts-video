@@ -66,6 +66,15 @@ jobs:
       SUBTITLE_SILENCE_DB: "-35"        # v6.3.2: ระดับเสียงที่ถือว่าเงียบ (dB) ใช้หาจุดขยับซับ ค่าเดียวกับค่าเริ่มต้นในโค้ด
       RESUME_MAX_HOURS: "36"            # v6.3.2: ทำต่อจากรอบที่ล้มได้ถ้างานค้างไม่เก่าเกินกี่ชั่วโมง (เก่ากว่านี้เริ่มบทใหม่)
       RESUME_MAX_ATTEMPTS: "3"          # v6.3.2: ทำต่อได้กี่ครั้งกับบทเดิม (ครบแล้วยังล้ม = ทิ้งบทนั้น เริ่มบทใหม่)
+      VOICE_QC_ENABLED: "1"
+      VOICE_QC_MODEL: "small"
+      VOICE_QC_DEVICE: "cpu"
+      VOICE_QC_COMPUTE_TYPE: "int8"
+      VOICE_QC_MAX_RETRIES: "2"
+      VOICE_QC_MAX_CER: "0.12"
+      VOICE_QC_STRICT_KEYWORDS: "1"
+      SUBTITLE_ALIGNMENT_ENABLED: "1"
+      SUBTITLE_ALIGNMENT_FALLBACK: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -80,6 +89,12 @@ jobs:
         run: |
           sudo apt-get update -y && sudo apt-get install -y ffmpeg fonts-thai-tlwg fontconfig
           pip install -r requirements.txt
+
+      - name: Cache Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: voice-model-whisper-${{ env.VOICE_QC_MODEL }}-v1
 
       - name: Restore topic history (duplicate-topic protection)
         uses: actions/cache/restore@v4
@@ -101,6 +116,8 @@ jobs:
             output/audio
             output/images
             output/wip
+            output/voice_qc
+            output/alignment
             !output/images/raw_*.png
           key: wip-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
@@ -209,5 +226,7 @@ jobs:
             output/audio
             output/images
             output/wip
+            output/voice_qc
+            output/alignment
             !output/images/raw_*.png
           key: wip-${{ github.run_id }}-${{ github.run_attempt }}
