@@ -21,6 +21,7 @@
   SUBTITLE_SILENCE_DB (-35)      ระดับเสียงที่ถือว่าเงียบ (dB)
   SUBTITLE_SILENCE_MIN (0.12)    ช่วงเงียบสั้นสุดที่นับ (วินาที)
 """
+import json
 import math
 import os
 import pathlib
@@ -271,8 +272,25 @@ def snap_cues(cues, silences, window: float = None, min_cue: float = 0.35):
 
 
 def scene_cues(scene: dict, duration: float = None) -> list[tuple[float, float, str]]:
-    """(v4.9) แบ่งเวลาซับตามสัดส่วนจำนวนตัวอักษรของแต่ละท่อน (ไม่ใช้ Whisper แล้ว)
-    (v5.3) ถ้ามีไฟล์เสียงของฉาก จะขยับจุดเปลี่ยนซับไปชิดช่วงเงียบจริงของเสียง (SUBTITLE_SNAP=0 เพื่อปิด)"""
+    """ใช้ ASR speech timing เมื่อมี Alignment JSON ที่ผ่านการตรวจ; มิฉะนั้น Legacy timing."""
+    duration = float(duration if duration is not None else scene["duration"])
+    alignment_enabled = os.getenv("SUBTITLE_ALIGNMENT_ENABLED", "1") == "1"
+    alignment_path = pathlib.Path("output/alignment") / f"scene_{int(scene.get('id', 0)):02d}.json"
+    if alignment_enabled and alignment_path.is_file():
+        try:
+            payload = json.loads(alignment_path.read_text(encoding="utf-8"))
+            raw = payload.get("cues", [])
+            aligned = []
+            for item in raw:
+                a, b, text = float(item["start"]), float(item["end"]), str(item["text"]).strip()
+                if not text or a < 0 or b <= a or b > duration + 0.03:
+                    raise ValueError("invalid cue bounds")
+                aligned.append((a, min(b, duration), text))
+            if aligned and payload.get("alignment_status") == "PASS":
+                print(f"  ซับฉาก {scene.get('id')}: ใช้ ASR-anchored timing {len(aligned)} ท่อน")
+                return aligned
+        except Exception as exc:
+            print(f"WARNING: Alignment ฉาก {scene.get('id')} ใช้ไม่ได้ ({exc}) -> Legacy Subtitle")
     cues = proportional_scene_cues(scene, duration)
     audio = scene.get("audio")
     if SNAP_ENABLED and len(cues) > 1 and audio and pathlib.Path(str(audio)).exists():

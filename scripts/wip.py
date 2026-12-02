@@ -32,7 +32,7 @@ DISCARD = WIP / "discard"
 
 # สิ่งที่ pipeline สร้างขึ้นเอง (ล้างได้) — ไม่รวม topics_history.txt และ .gitkeep
 GENERATED_FILES = ["script.json", "post_info.txt", "test_scenes.json", "output.mp4", "test_output.mp4", "subtitles.srt"]
-GENERATED_DIRS = ["audio", "images", "subs", "tmp_clips", "wip"]
+GENERATED_DIRS = ["audio", "images", "subs", "tmp_clips", "wip", "voice_qc", "alignment"]
 
 
 def log(msg: str) -> None:

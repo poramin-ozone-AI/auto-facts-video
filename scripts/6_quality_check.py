@@ -4,6 +4,7 @@
 เตือนเท่านั้น (v6.1): codec/channels ผิดคาด, ความยาวเกิน 180 วินาที (เพดาน Shorts), ความดังเสียงห่างจาก -14 LUFS เกิน 2 LU
 """
 import hashlib
+import os
 import json
 import pathlib
 import re
@@ -68,6 +69,50 @@ def check_scene_assets(video_path: pathlib.Path):
     return warnings
 
 
+
+def check_voice_artifacts(video_path: pathlib.Path):
+    """ตรวจผล Voice QC และ Timestamp ของฉากที่ถูกเรนเดอร์"""
+    errors, warnings = [], []
+    script_path = video_path.parent / "script.json"
+    if not script_path.is_file():
+        return errors, warnings
+    try:
+        script = json.loads(script_path.read_text(encoding="utf-8"))
+        scenes = script.get("scenes", [])
+        if "test" in video_path.name.lower():
+            test_path = video_path.parent / "test_scenes.json"
+            if test_path.is_file():
+                ids = {int(x["id"]) for x in json.loads(test_path.read_text(encoding="utf-8"))}
+                scenes = [s for s in scenes if int(s.get("id", -1)) in ids]
+        for scene in scenes:
+            sid = int(scene["id"])
+            qcp = video_path.parent / "voice_qc" / f"scene_{sid:02d}.json"
+            if os.getenv("VOICE_QC_ENABLED", "1") == "1":
+                try:
+                    qcd = json.loads(qcp.read_text(encoding="utf-8"))
+                    if qcd.get("status") != "PASS":
+                        errors.append(f"Voice QC ฉาก {sid} ไม่ผ่าน")
+                except Exception:
+                    errors.append(f"ไม่พบ/อ่าน Voice QC ฉาก {sid} ไม่ได้")
+            ap = video_path.parent / "alignment" / f"scene_{sid:02d}.json"
+            if os.getenv("SUBTITLE_ALIGNMENT_ENABLED", "1") == "1":
+                if not ap.is_file():
+                    warnings.append(f"ไม่มี Alignment ฉาก {sid} -> Subtitle ใช้ Legacy fallback")
+                else:
+                    try:
+                        ad = json.loads(ap.read_text(encoding="utf-8"))
+                        duration = float(scene.get("duration", 0))
+                        for cue in ad.get("cues", []):
+                            a, b = float(cue["start"]), float(cue["end"])
+                            if a < 0 or b <= a or b > duration + 0.03:
+                                raise ValueError("timestamp out of range")
+                    except Exception:
+                        warnings.append(f"Alignment ฉาก {sid} ไม่สมบูรณ์ -> Subtitle ใช้ Legacy fallback")
+    except Exception as exc:
+        warnings.append(f"ตรวจ Voice/Alignment artifacts ไม่สำเร็จ: {exc}")
+    return errors, warnings
+
+
 def main():
     if not VIDEO.exists():
         sys.exit(f"ไม่พบไฟล์ {VIDEO}")
@@ -106,6 +151,9 @@ def main():
     if not is_test and dur > MAX_SHORTS_SECONDS:
         warnings.append(f"ความยาว {dur:.0f} วิ เกิน {MAX_SHORTS_SECONDS:.0f} วิ (เกินเพดาน Shorts)")
     warnings.extend(check_scene_assets(VIDEO))
+    voice_errors, voice_warnings = check_voice_artifacts(VIDEO)
+    errors.extend(voice_errors)
+    warnings.extend(voice_warnings)
     if not errors and not is_test:
         lufs = measure_lufs(VIDEO)
         if lufs is None:

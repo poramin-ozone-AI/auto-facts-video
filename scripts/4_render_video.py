@@ -1,9 +1,12 @@
-"""Render still illustrations (static, no zoom) + burned-in Thai subtitles (v4.4).
+"""Render still illustrations (static, no zoom) + burned-in Thai subtitles (v7.2).
+Subtitle cues prefer validated Whisper-segment-anchored timing JSON; missing/invalid
+alignment automatically falls back to the original proportional + silence-snap method.
 
 python scripts/4_render_video.py          เรนเดอร์เต็ม -> output/output.mp4 (+ output/subtitles.srt)
 python scripts/4_render_video.py --test   เรนเดอร์ตัวอย่างเฉพาะฉากทดสอบ (จาก output/test_scenes.json) -> output/test_output.mp4
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
