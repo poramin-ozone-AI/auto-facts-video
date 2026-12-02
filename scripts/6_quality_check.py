@@ -3,11 +3,14 @@
 ล้มเมื่อ: ไม่มี stream, ความละเอียดไม่ใช่ 1080x1920, FPS ไม่ใช่ 30, ความยาวผิดปกติ
 เตือนเท่านั้น (v6.1): codec/channels ผิดคาด, ความยาวเกิน 180 วินาที (เพดาน Shorts), ความดังเสียงห่างจาก -14 LUFS เกิน 2 LU
 """
+import hashlib
 import json
 import pathlib
 import re
 import subprocess
 import sys
+
+from PIL import Image
 
 VIDEO = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "output/output.mp4")
 MAX_SHORTS_SECONDS = 180.0
@@ -23,6 +26,46 @@ def measure_lufs(path: pathlib.Path):
     r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"])
     m = re.findall(r"^\s*I:\s*(-?[0-9.]+)\s*LUFS", r.stderr, re.M)
     return float(m[-1]) if m else None
+
+
+
+def check_scene_assets(video_path: pathlib.Path):
+    """ตรวจความสมบูรณ์/สัดส่วนภาพฉาก และเตือนภาพซ้ำแบบ byte-identical (ไม่ตัดสินเนื้อหาหรือตัวหนังสือในภาพ)"""
+    warnings = []
+    image_dir = video_path.parent / "images"
+    if image_dir.is_dir():
+        images = sorted(image_dir.glob("scene_*.png"))
+        seen = {}
+        for path in images:
+            try:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                with Image.open(path) as im:
+                    im.verify()
+                with Image.open(path) as im:
+                    if im.size != (1080, 1920):
+                        warnings.append(f"ภาพ {path.name} มีขนาด {im.width}x{im.height} (คาด 1080x1920)")
+                if digest in seen:
+                    warnings.append(f"ภาพซ้ำกันทุกพิกเซล: {seen[digest]} และ {path.name}")
+                else:
+                    seen[digest] = path.name
+            except Exception as e:
+                warnings.append(f"ภาพฉาก {path.name} เปิด/ตรวจสอบไม่ได้: {e}")
+        if images:
+            print(f"Image QC: ตรวจภาพฉาก {len(images)} ไฟล์")
+    script_path = video_path.parent / "script.json"
+    if script_path.is_file():
+        try:
+            data = json.loads(script_path.read_text(encoding="utf-8"))
+            long_scenes = [
+                (scene.get("id", "?"), float(scene.get("duration", 0)))
+                for scene in data.get("scenes", [])
+                if float(scene.get("duration", 0) or 0) > 5.0
+            ]
+            for scene_id, duration in long_scenes:
+                warnings.append(f"ฉาก {scene_id} ยาว {duration:.1f} วินาที (เป้าหมาย 2–4 วินาที; ตรวจว่าควรแบ่งฉากหรือไม่)")
+        except Exception as e:
+            warnings.append(f"อ่าน scene timing จาก script.json ไม่ได้: {e}")
+    return warnings
 
 
 def main():
@@ -62,6 +105,7 @@ def main():
     is_test = "test" in VIDEO.name.lower()
     if not is_test and dur > MAX_SHORTS_SECONDS:
         warnings.append(f"ความยาว {dur:.0f} วิ เกิน {MAX_SHORTS_SECONDS:.0f} วิ (เกินเพดาน Shorts)")
+    warnings.extend(check_scene_assets(VIDEO))
     if not errors and not is_test:
         lufs = measure_lufs(VIDEO)
         if lufs is None:

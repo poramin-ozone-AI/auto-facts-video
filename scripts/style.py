@@ -1,16 +1,16 @@
 import os
 import re
 
-"""Style and scene prompt builder for cinematic 3D documentary visuals. v7.0: concise positive prompt architecture + cinematic 3D character reference lock.
+"""Style and scene prompt builder for cinematic 3D documentary visuals. v7.1: creative freedom on image lettering + focused character identity references.
 
 v6.8.1: แก้ prompt ภาพ 5 จุด
   - ฟิลด์ main_subject/visual_action/must_show/color_mood/visual_continuity/character_action ต้องเป็นอังกฤษ (ข้อความไทยถูกทิ้งพร้อม WARNING)
-  - ไม่ส่ง must_show_text เข้า prompt ภาพ (ภาพสะอาด ยกเว้นสัญลักษณ์/สูตรวิทยาศาสตร์ที่ฉากต้องใช้) และตัดฟิลด์ออกจากบท
+  - ไม่กำหนดแนวทางเกี่ยวกับตัวหนังสือ/สัญลักษณ์ใน prompt ภาพ เพื่อให้โมเดลเลือกองค์ประกอบภาพได้เอง
   - รวมคำสั่งมิติ/แสงเงาเป็นบล็อกเดียว ย่อ character_instruction ย้าย character_action เป็น mandatory (prompt ≤ 2400)
   - เขียนคำสั่งทั้งหมดเป็นเชิงบวก (ไม่มี no/never/without)
   - ฉาก 1 (hero_center): ตัวละครเป็นตัวประกอบ เล็กกว่าวัตถุหลักเสมอ ตรงกับกฎใน 1_generate_script.py
 v4.7: ตัวละครประจำคลิป 2 ตัว (OZONE เด็กชายนักสำรวจ + ORBI หุ่นยนต์ลอยตัวคู่ใจ)
-  - รูปลักษณ์มาจาก "ภาพอ้างอิง" (assets/characters/*.png ส่งเข้า FLUX.2 klein ผ่าน input_image_N) + ข้อความอธิบายสั้นๆ ใน CHARACTERS
+  - รูปลักษณ์มาจากภาพอ้างอิงแบบ focused (assets/characters/ozone.png และ robot.png) ส่งเข้า FLUX.2 klein ผ่าน input_image_N
     AI เขียนบทไม่ต้องบรรยายหน้าตา/ชุดของตัวละคร เขียนเฉพาะท่าทาง สีหน้า และตำแหน่งตามเนื้อหา (ระบบใส่รูปลักษณ์ให้เอง)
   - ฟิลด์ characters ต่อฉาก = ["ozone","robot"] (ว่าง = ไม่มีตัวละคร ไม่ส่งภาพอ้างอิง) ฉากที่มีตัวละครถือเป็น has_living = true เสมอ
   - ลำดับภาพอ้างอิงที่ส่ง = ลำดับใน CHARACTERS (ozone ก่อน robot) และประโยคใน prompt อ้างว่า "first/second attached image"
@@ -119,9 +119,7 @@ CAMERA_GUIDANCE = {
 # Keep important information clear of the subtitle band without forcing every subject
 # into the same center position. Character placement rules remain authoritative.
 SAFE_AREA_GUIDANCE = (
-    "Vertical 9:16, main subject fully inside the frame and filling most of the frame height, faces and essential details above the lower 18% subtitle band. "
-    "Blank, clean surfaces and backgrounds; the only lettering is a scientific symbol or formula the scene requires, "
-    "such as O\u2082."
+    "Vertical 9:16, main subject fully inside the frame and filling most of the frame height, faces and essential details above the lower 18% subtitle band."
 )
 
 # IDENTITY LOCK: รูปแบบที่บังคับ = บรรทัดแยก  IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]
@@ -206,13 +204,13 @@ CHARACTERS_ENABLED = os.getenv("CHARACTERS_ENABLED", "1").strip().lower() not in
 CHARACTERS = {
     "ozone": {
         "name": "OZONE",
-        "ref": "assets/characters/ozone_master_sheet.webp",
-        "desc": "young 3D space explorer with tousled silver-white hair, mint-teal highlights, blue eyes, and the canonical white, graphite and cyan explorer suit shown in the master sheet; preserve its full-body design, backpack, gloves, knee guards and boots",
+        "ref": "assets/characters/ozone.png",
+        "desc": "young 3D explorer with silver-white tousled hair, mint-teal highlights, blue eyes and a white, graphite and cyan suit",
     },
     "robot": {
         "name": "ORBI",
-        "ref": "assets/characters/orbi_master_sheet.webp",
-        "desc": "compact floating 3D AI robot with one glossy white spherical body, curved black display, cyan LED face, cyan side pods and small appendages, matching the canonical white-and-cyan design in the master sheet",
+        "ref": "assets/characters/robot.png",
+        "desc": "compact floating white 3D robot with a curved black display, cyan LED face and cyan side pods",
     },
 }
 
@@ -280,11 +278,11 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
         for i, cid in enumerate(ids)
     ]
     head = (
-        "Use the attached images as exact character identity references: "
+        "Use attached images only as character identity references: "
         + "; ".join(parts)
-        + ". Preserve each design, silhouette, proportions, signature colors, outfit and defining details. "
-        "Change only pose, expression and action. Render characters in matching cinematic 3D lighting. "
-        "Each appears once as a small guide; the main subject remains largest and fully visible. "
+        + ". Preserve recognizable designs, colors and proportions while adapting pose and action to the scene. "
+        "Show each selected character once, naturally integrated into the scene; do not copy reference layouts or pose lineups. "
+        "Keep the main subject largest and fully visible. "
     )
     if placement == "bottom_left":
         pos = []
@@ -413,7 +411,7 @@ def build_prompt(scene: dict) -> str:
             )
     else:
         char_action_instruction = ""
-    # v6.8.1: must_show_text is not sent to the image model (the renderer has no text overlay); the image stays clean.
+    # v7.1: image-generation prompt deliberately contains no policy about lettering or symbols.
     # Mandatory information is never shortened. Style (dimension + lighting) is one merged block.
     # Optional guidance is appended in descending priority and omitted first when the prompt budget is reached.
     mandatory = [

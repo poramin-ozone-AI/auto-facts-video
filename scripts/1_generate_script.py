@@ -1,4 +1,4 @@
-"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v7.0 Prompt Optimization)
+"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v7.1 Scene Pacing & Creative Image Direction)
 
 ผู้ให้บริการ: Gemini (หลัก, ลองหลายรุ่นตามลำดับ) -> Groq (สำรอง) ทั้งคู่มี free tier
 Secrets: GEMINI_API_KEY (จำเป็น), GROQ_API_KEY (แนะนำเป็นตัวสำรอง)
@@ -104,7 +104,6 @@ def image_rules() -> str:
         "- Compose for vertical 9:16. Keep the main subject prominent and essential details above the lower 18% subtitle area.\\n"
         "- Choose camera_angle for the information being explained: wide_establishing for context, close_up/macro for detail, top_down for layout, side_profile for shape, low_angle for scale, three_quarter for depth.\\n"
         "- Use directional lighting, form shading, contact shadows and material highlights to make volume readable. Keep the visual style coherent across the clip.\\n"
-        "- Keep surfaces visually clean. Include only scientific symbols or formulas explicitly needed by the narration, such as O₂ or CO₂.\\n"
         "- Show the subject or event being discussed directly. Select visual_intent from object_focus, scientific_illustration, cross_section, process_visualization, scale_comparison or environmental_context.\\n"
         "- Set main_subject to one clear subject, visual_action to the visible action, and must_show to 1–4 essential visual details. Keep all image-facing fields in English.\\n"
         "- For internal or microscopic subjects, use a scientifically plausible cross-section or macro view with the relevant structure clearly visible.\\n"
@@ -121,7 +120,6 @@ def image_rules() -> str:
         "- For a subject recurring across scenes, add a separate final line: `IDENTITY LOCK: [specific English description]`. "
         "Repeat the description exactly in every scene; vary only pose, action, camera and environment. "
         "Describe nonliving subjects by shape, color, material and pattern. Make each scene prompt independently understandable.\\n"
-        "- Use visual symbols only when they carry information from the narration; keep the frame focused on the subject.\\n"
     )
     return common + detail + tail
 
@@ -205,9 +203,11 @@ PROMPT = """คุณเป็นนักเขียนบทและผู�
 - เชื่อมทุกฉากเป็นเรื่องเดียว แต่ละฉากมีประเด็นหลักหนึ่งอย่างและภาพที่อธิบายประเด็นนั้นได้
 - อธิบาย What, Why, How และความสำคัญเท่าที่ข้อมูลรองรับ; ให้มีความคืบหน้าทุก 1–2 ฉาก และคลี่คลายประเด็นเปิดเรื่องในตอนจบ
 - แบ่งฉากตามจังหวะการเล่าและการเปลี่ยนข้อมูล/ภาพ ไม่ใช่จำนวนประโยค; รวมส่วนที่ใช้ภาพเดียวกันได้ และแยกเมื่อมีประเด็น ภาพ การกระทำ หรือแนวคิดใหม่ที่ควรนำเสนอแยกกัน
-- ใช้เวลาประมาณ 3 วินาทีต่อฉากเป็นแนวทางในการกำกับจังหวะภาพเท่านั้น ไม่ใช่ข้อกำหนดหรือเวลาตายตัว; อนุญาตให้แต่ละฉากสั้นหรือยาวกว่านี้ได้ตามความเหมาะสมของเนื้อหาและบทพากย์
+- ตั้งเป้าความยาวเสียงบรรยายต่อฉากประมาณ 2–4 วินาที เพื่อให้ภาพเปลี่ยนตามเนื้อหาได้กระชับ; ฉาก 5 วินาทีขึ้นไปควรแยกเป็นฉากย่อยเมื่อมีจุดเปลี่ยนของข้อมูล การกระทำ หรือภาพ
+- หนึ่งฉากควรมีประเด็นภาพหลักเพียงหนึ่งอย่าง และใช้บทพากย์สั้น กระชับ เป็นหน่วยความคิดที่จบได้ในตัวเอง โดยไม่ตัดประโยคจนฟังไม่เป็นธรรมชาติ
+- เมื่อมีการเปลี่ยนวัตถุ มุมมอง ขั้นตอน หรือแนวคิด ให้สร้างฉากใหม่แทนการค้างภาพเดิมตลอดคำอธิบายยาว ๆ; หลีกเลี่ยงการใช้ภาพหรือมุมกล้องเดิมติดกัน เว้นแต่จำเป็นต่อความต่อเนื่อง
 - วิเคราะห์และกำหนดจำนวนฉากจากเนื้อหาจริงโดยอิสระ ไม่มีจำนวนฉากขั้นต่ำหรือสูงสุดที่ต้องทำให้ครบ และห้ามเพิ่มฉากเพียงเพื่อให้ได้จำนวนหรือเวลาตามเป้า
-- ให้ความสำคัญกับการเล่าเรื่องที่เป็นธรรมชาติ ความชัดเจน และภาพที่สื่อสารได้ตรงประเด็น มากกว่าการทำให้ทุกฉากมีความยาวเท่ากัน
+- ให้ความสำคัญกับการเล่าเรื่องที่เป็นธรรมชาติ ความชัดเจน และภาพที่สื่อสารได้ตรงประเด็น โดยรักษาจังหวะภาพให้กระชับ
 - ใช้ภาษาไทยพูดจริง ลื่นไหล มีจังหวะพัก ไม่อัดข้อมูลและไม่เร้าอารมณ์ทุกประโยค
 
 บทพากย์:
