@@ -1,4 +1,16 @@
-# Changelog
+# AUTO_FACTS_VIDEO v7.3 — Dynamic Character Behavior\n\n- Expanded script direction so OZONE/ORBI receive scene-specific full-body actions, facial expressions and environmental interactions.\n- Added temperature/weather/force reaction guidance (cold, heat, wind, rain, impact, danger, discovery), gated by narration evidence to avoid invented conditions.\n- Required distinct ORBI movement (hover height, tilt, rotation, direction) and screen expression instead of generic hovering.\n- Added consecutive-scene action variation guidance and strengthened image prompt rendering of readable poses and physical cues.\n- Preserved character references/identity, scene placement, image provider/model, TTS, subtitles, rendering and existing JSON compatibility.\n\n# Changelog
+
+## v7.2 — Voice accuracy QC and audio-anchored subtitle timing
+
+- Added Thai speech transcription using faster-whisper multilingual (`language=th`) and per-scene comparison against narration using CER plus ASR confidence.
+- Added scene-local voice retry (up to two retries) with the active provider/voice; if Gemini voice QC still fails, the complete clip is regenerated with Edge TTS to avoid mixed voices.
+- Edge TTS voice-QC failure stops the workflow and preserves diagnostics instead of silently publishing.
+- Added per-scene Voice QC JSON and a summary; resume now requires matching PASS reports before skipping completed voice work.
+- Added Whisper-segment-anchored subtitle timing. This interpolates original script cues within ASR-detected speech segments; it is explicitly not phoneme/word-level forced alignment.
+- Subtitle rendering prefers validated alignment JSON and automatically falls back to the v7.1 proportional timing plus silence-snap behavior when alignment is missing or invalid.
+- Added Voice QC / Alignment checks to final QC and persisted their artifacts in the resume cache.
+- Kept existing TTS providers, image generation, subtitle styling, render settings and output format.
+
 
 ## v7.1 — Scene pacing, creative freedom, focused character references
 
