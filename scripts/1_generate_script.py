@@ -1,4 +1,4 @@
-"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v6.7 Visual Intent)
+"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v7.0 Prompt Optimization)
 
 ผู้ให้บริการ: Gemini (หลัก, ลองหลายรุ่นตามลำดับ) -> Groq (สำรอง) ทั้งคู่มี free tier
 Secrets: GEMINI_API_KEY (จำเป็น), GROQ_API_KEY (แนะนำเป็นตัวสำรอง)
@@ -76,67 +76,52 @@ def keyword_prompt_parts() -> tuple[str, str]:
 
 
 def character_prompt_parts() -> tuple[str, str]:
-    """คืนกฎตัวละครและฟิลด์ JSON; ปิด CHARACTERS_ENABLED แล้วไม่ส่งทั้งคู่"""
+    """Return concise character direction and the compatible JSON fields."""
     if not CHARACTERS_ENABLED:
         return "", ""
     o, r = CHARACTERS["ozone"]["name"], CHARACTERS["robot"]["name"]
     rule = (
-        f"- ตัวละคร: {o} (เด็กชายนักสำรวจชุดอวกาศ) และ {r} (หุ่นยนต์ลอยตัวกลม) ระบบแนบภาพอ้างอิงและกำหนดรูปลักษณ์เอง "
-        "ไม่ต้องบรรยายหน้าตา/ชุด และไม่ต้องใส่ IDENTITY LOCK ให้สองตัวนี้\n"
-        "- ทุกฉากมี characters เป็นลิสต์ของ ozone/robot หรือ [] ใช้เฉพาะเมื่อช่วยให้เข้าใจเรื่องหรือเพิ่มบริบทจริง ๆ; "
-        "ฉากที่วัตถุ/โครงสร้าง/กระบวนการต้องเด่น ให้ใช้ [] ห้ามใส่ตัวละครเพียงเพื่อให้ภาพมีตัวละคร\n"
-        f"- เมื่อใช้ ให้เรียก {o}/{r} ด้วยชื่อตรงตัวใน image_prompt (ห้ามใช้คำว่า robot) ระบุท่าทาง การกระทำ ตำแหน่งตาม narration; "
-        "ห้ามเพิ่มข้อเท็จจริง วัตถุ หรือเหตุการณ์ที่บทไม่พูดถึง และห้ามถือสิ่งของที่บทไม่กล่าวถึง (ท่า: ชี้ ดู ประหลาดใจ ยืนมอง)\n"
-        f"- {r} มีได้ตัวเดียว ลอยกลางอากาศ สีหน้าเขียนเป็น \"{r}'s screen shows ...\" เน้นสงสัยแบบนักสำรวจ "
-        "(curious wide round eyes, head tilted) เปลี่ยนเมื่อบทต้องการชัดเจน; narration เป็นเสียงผู้บรรยายคนเดียว ตัวละครไม่มีบทพูด\n"
-        "- ทุกฉากที่มีตัวละครเลือก placement: ฉาก 1 = hero_center (ตัวละครอยู่ใกล้กลางภาพ แต่เป็นตัวประกอบ เล็กกว่าวัตถุหลักเสมอ ห้ามบังหรือแย่งจุดโฟกัส); ฉากอื่น = bottom_left "
-        f"({o} ยืนบนพื้นเดียวกับวัตถุหลักทางซ้าย ขนาดกลางเห็นเต็มตัว; {r} ลอยใกล้ระดับไหล่ มองจุดโฟกัส) "
-        "ห้ามบังจุดโฟกัส เว้นมุมขวาล่างไว้ (ห้ามเอ่ยมุมขวาล่างใน image_prompt)\n"
-        "- ฉากหลังต้องเป็นฉากของหัวข้อจริง ห้ามหาฉากทั่วไป (สวนสาธารณะ ทุ่งหญ้า) มาให้ตัวละครยืน"
+        f"- Characters: {o} (young space explorer) and {r} (compact floating AI robot). Their attached references define their appearance.\\n"
+        "- Add characters when they support the scene or clarify scale; use [] when the subject is best shown alone.\\n"
+        f"- Name them exactly {o} and {r} in image_prompt. Describe a visible action and a pose that fits the narration; the reference images define appearance.\\n"
+        f"- {r} appears as one floating character. Describe screen expression only when it adds meaning. Narration remains the sole voice.\\n"
+        f"- When present, use placement: scene 1 = hero_center, with characters smaller than the main subject; later scenes = bottom_left, with {o} on the same ground and {r} hovering nearby. Keep the main subject fully readable.\\n"
+        "- Set character_action to a concise, observable English action for the characters in that scene.\\n"
     )
-    return rule + "\n", ' "characters": ["ozone", "robot"], "placement": "hero_center",'
+    return rule, ' "characters": ["ozone", "robot"], "placement": "hero_center",'
 
 
 def image_rules() -> str:
-    """กฎ image_prompt ตาม IMAGE_DETAIL_LEVEL"""
+    """Compact, positive image-direction rules for the selected detail level."""
     common = (
-        "- image_prompt 1–2 ประโยค ราว 250–450 ตัวอักษร (ภาพตัดขวาง/กลไกขยายได้) ใช้คำบรรยายเชิงบวกเท่านั้น (โมเดลภาพไม่มี negative prompt) "
-        "เริ่มด้วย subject + action + setting แล้วเรียงรายละเอียดจากสำคัญไปรอง; ห้ามละรายละเอียดที่ทำให้ข้อเท็จจริงเปลี่ยน\n"
-        "- เรียบง่าย: จุดโฟกัสหลักเดียว ฉากหลังเดียว โทนสีหลักเดียว องค์ประกอบสำคัญไม่เกิน 3 (ยกเว้นภาพตัดขวาง/กลไกที่ต้องใช้หลายส่วนเพื่อความถูกต้อง) "
-        "ห้ามเส้นกริด ลวดลายนามธรรม หรือของหลายสิบชิ้นกระจายทั่วภาพ\n"
-        "- วาดตามที่ narration พูดให้ตรงทั้งการกระทำ จำนวน ขนาด สัดส่วน สี ตำแหน่ง; สื่อจำนวน/สัดส่วนด้วยองค์ประกอบภาพ ไม่เขียนตัวเลขบนภาพ; "
-        "ถ้าพูดถึงสิ่งที่เชื่อมโยงกันหลายจุด ต้องเห็นอย่างน้อยสองจุดและเห็นการเชื่อมโยงจริง\n"
-        "- แนวคิดนามธรรม (เวลา ความเร็ว พลังงาน แรงโน้มถ่วง) แปลงเป็นภาพรูปธรรมชิ้นเดียวที่เข้าใจทันที (เช่น นาฬิกาเรือนเดียวขนาดใหญ่เหนือวัตถุหลัก) "
-        "ห้ามใช้ภาพวงวน/เปลวไฟ/ลายหมุนแทนสิ่งที่เป็นรูปธรรม\n"
-        "- ความถูกต้องก่อนความสวย: รักษารูปทรง สัดส่วน จำนวน ชั้น วัสดุ และสถานะของสสารตามจริง ไม่แน่ใจให้เลือกภาพเรียบง่ายที่ถูกต้อง; "
-        "ภาพตัดขวางเรียงชั้นจากนอกเข้าในถูกต้อง ความหนาสมเหตุผล ขอบแต่ละชั้นชัด\n"
-        "- ภาพ 9:16; เว้นช่วงล่าง ~18% สำหรับซับ ห้ามบังส่วนสำคัญ/ใบหน้า\n"
-        "- เลือกมุมตามสาระ ไม่วนตามเลขฉาก: wide=บริบท, close_up/macro=รายละเอียด, top_down=ตำแหน่ง, side_profile=รูปทรง, low_angle=ความสูง, three_quarter=มิติ; ห้ามบิดสัดส่วน\n"
-        "- ใช้แสง เงา และระยะเพิ่มมิติ; ไม่เติมของตกแต่งไร้เหตุผล\n"
-        "- จุดสนใจเดียว ลดสิ่งรบกวน; พื้นผิว ป้าย ใบเรือ โล่ ผนัง และฉากหลังเป็นพื้นเรียบสะอาดไม่มีตัวหนังสือ โลโก้ ลายน้ำ หรือกรอบ (เขียนใน image_prompt เชิงบวก เช่น \"blank smooth sign\")\n"
-        "- ข้อความในภาพมีข้อยกเว้นเดียว: สัญลักษณ์/สูตรวิทยาศาสตร์ที่ narration กล่าวถึงและจำเป็นต่อความเข้าใจ เช่น O₂, CO₂, H₂O (ไม่เขียนตัวเลข คำ หรือประโยคอื่นบนภาพ); ข้อความอื่นไม่มีฟิลด์ให้ใส่และระบบไม่เรนเดอร์ให้\n"
-        "- ภาพต้องแทนสิ่งที่ narration กำลังกล่าวถึงโดยตรง ไม่ใช้ภาพบรรยากาศหรือวัตถุเชิงเปรียบเทียบแทนวัตถุจริง เว้นแต่ narration อธิบายอุปมาโดยตรง\n"
-        "- กำหนด visual_intent ให้เลือก object_focus / scientific_illustration / cross_section / process_visualization / scale_comparison / environmental_context ตามหน้าที่ของภาพ\n"
-        "- ระบุ main_subject เป็นวัตถุ/แนวคิดหลักหนึ่งอย่าง, visual_action เป็นการกระทำที่ต้องเห็น และ must_show เป็นองค์ประกอบจำเป็น 1–4 รายการ; ห้ามเติมข้อเท็จจริงที่ narration ไม่ได้กล่าว\n"
-        "- วัตถุหลักต้องมีขนาดเด่น อ่านรูปทรงออกในจอมือถือ รายละเอียดรองไม่แย่งจุดสนใจ และองค์ประกอบสนับสนุนไม่เกิน 3 อย่าง เว้นแต่ภาพอธิบายโครงสร้างจำเป็นต้องมีมากกว่า\n"
-        "- สิ่งที่มองไม่เห็นจากภายนอก (ใต้ดิน ในร่างกาย จุลชีพ ใต้ทะเลลึก อะตอม) เริ่มด้วย cross-section cutaway view หรือ close-up macro view "
-        "ภาพต่อเนื่องเต็มผืนชนทุกขอบ\n"
-        "- ฉาก has_living=false ห้ามคำเกี่ยวกับหน้าตา/แขนขา/ความน่ารัก (eyes, face, mouth, cheeks, smile, arms, legs, cute ฯลฯ); "
-        "ฉาก has_living=true ให้เฉพาะสิ่งมีชีวิตมีหน้าตา ห้ามผูกหน้าตาเข้ากับวัตถุ\n"
+        "- image_prompt: 1–2 English sentences, usually 250–450 characters; begin with the subject, visible action and setting. "
+        "Describe the most important visual information first. Use positive, concrete visual language.\\n"
+        "- Build one clear focal point with a simple setting and a restrained palette. Add supporting elements only when they explain the narration.\\n"
+        "- Match the narration precisely: subject, action, quantity, scale, proportions, color, position and physical state. "
+        "Show relationships explicitly when the narration describes connected parts or multiple locations.\\n"
+        "- Render real-world subjects with accurate shape, structure, layers, materials and proportions. For cutaways, arrange internal layers in a plausible order with clear boundaries.\\n"
+        "- Translate abstract ideas into one immediately readable physical visualization grounded in the narration.\\n"
+        "- Compose for vertical 9:16. Keep the main subject prominent and essential details above the lower 18% subtitle area.\\n"
+        "- Choose camera_angle for the information being explained: wide_establishing for context, close_up/macro for detail, top_down for layout, side_profile for shape, low_angle for scale, three_quarter for depth.\\n"
+        "- Use directional lighting, form shading, contact shadows and material highlights to make volume readable. Keep the visual style coherent across the clip.\\n"
+        "- Keep surfaces visually clean. Include only scientific symbols or formulas explicitly needed by the narration, such as O₂ or CO₂.\\n"
+        "- Show the subject or event being discussed directly. Select visual_intent from object_focus, scientific_illustration, cross_section, process_visualization, scale_comparison or environmental_context.\\n"
+        "- Set main_subject to one clear subject, visual_action to the visible action, and must_show to 1–4 essential visual details. Keep all image-facing fields in English.\\n"
+        "- For internal or microscopic subjects, use a scientifically plausible cross-section or macro view with the relevant structure clearly visible.\\n"
+        "- Set has_living accurately. Apply stylized character treatment only to OZONE and ORBI; all other subjects retain their real-world anatomy and form.\\n"
     )
     if IMAGE_DETAIL_LEVEL == "rich":
         detail = (
-            "- เพิ่มมิติ (foreground/middle ground/background แสง องค์ประกอบแวดล้อม) เท่าที่ช่วยเล่าเรื่อง ไม่ต้องครบทุกชั้น; "
-            "ตัดรายละเอียดตกแต่งที่ทำให้ภาพคลาดเคลื่อนจากข้อเท็จจริง และแบ่งองค์ประกอบสำคัญหลายอย่างตามจังหวะการเล่า ไม่ยัดไว้ฉากเดียว\n"
+            "- Use foreground, middle ground, background and atmospheric depth selectively when they strengthen the scene. "
+            "Give each important element enough space to remain readable.\\n"
         )
     else:
-        detail = "- ใช้องค์ประกอบเท่าที่จำเป็น เพิ่มฉากหลัง/รายละเอียดประกอบเมื่อช่วยให้เข้าใจเรื่อง\n"
+        detail = "- Prioritize the subject, its action and the minimum setting needed to explain it.\\n"
     tail = (
-        "- สิ่งเดิมที่ปรากฏหลายฉากให้ใส่บรรทัดแยกท้าย image_prompt: `IDENTITY LOCK: [คำอธิบายภาษาอังกฤษ]` ขึ้นต้นด้วยชนิด/ชื่อเฉพาะที่ชัด "
-        "(ไม่ใช่คำกว้างอย่าง bird) ตามด้วยสี ลวดลาย สัดส่วน จุดเด่น แล้วคัดลอกคำต่อคำทุกฉาก "
-        "เปลี่ยนได้เฉพาะท่าทาง กิจกรรม มุมกล้อง สภาพแวดล้อม; สิ่งใหม่ใช้ lock ใหม่; ใช้กับกลุ่มคน/สัตว์ได้; "
-        "ของไม่มีชีวิตบรรยายเฉพาะรูปทรง สี วัสดุ ลวดลาย; แต่ละฉากบรรยายครบในตัว ห้ามใช้ \"same as previous image\"\n"
-        "- ไม่ใช้เครื่องหมายคำพูดหรือบอลลูนคำพูดในภาพ; ป้าย ใบเรือ โล่ และผนังเป็นพื้นผิวเปล่า (ยกเว้นสัญลักษณ์/สูตรวิทยาศาสตร์ตามกฎข้อความด้านบน)"
+        "- For a subject recurring across scenes, add a separate final line: `IDENTITY LOCK: [specific English description]`. "
+        "Repeat the description exactly in every scene; vary only pose, action, camera and environment. "
+        "Describe nonliving subjects by shape, color, material and pattern. Make each scene prompt independently understandable.\\n"
+        "- Use visual symbols only when they carry information from the narration; keep the frame focused on the subject.\\n"
     )
     return common + detail + tail
 
@@ -198,73 +183,52 @@ def todays_content_plan(today=None) -> dict:
     return {"pillar": pillar, "category": category}
 
 
-PROMPT = """คุณเป็นนักเขียนบทคลิปสั้นภาษาไทยแนว "ความรู้แปลกๆ ที่คนส่วนใหญ่ไม่รู้" เล่าแบบนักสำรวจที่พาคนดูค้นพบความลับทีละขั้น เข้าใจง่าย น่าเชื่อถือ
+PROMPT = """คุณเป็นนักเขียนบทและผู้กำกับภาพสำหรับคลิปสารคดีความรู้ภาษาไทย สร้างเรื่องที่แม่นยำ เข้าใจง่าย และชวนติดตามด้วยภาษาพูดเป็นธรรมชาติ
 
-ประวัติ 60 หัวข้อล่าสุด (ห้ามซ้ำหรือเปลี่ยนชื่อ/มุมเล่า):
+ประวัติหัวข้อ 60 เรื่องล่าสุด (เลือกเรื่องใหม่และมุมเล่าที่แตกต่าง):
 {history}
-แผนเนื้อหาประจำรอบ:
-{content_pillar}
-หมวดย่อยวันนี้ (เลือกหัวข้อใหม่ในหมวดนี้): {category}
+เสาหลักเนื้อหาวันนี้: {content_pillar}
+หมวดย่อยวันนี้: {category}
 
-สัดส่วนบรรณาธิการเป้าหมายในรอบ 20 คลิป:
-- 50% สารคดีและความรู้: วิทยาศาสตร์ ธรรมชาติ ประวัติศาสตร์ อวกาศ ร่างกาย สัตว์ และข้อเท็จจริงอธิบายโลก
-- 30% Mystery & Storytelling: ปริศนาจากเหตุการณ์จริง การค้นพบ กลไกที่ซ่อนอยู่ และเรื่องที่ค่อยๆ คลี่คลายด้วยหลักฐาน
-- 15% Viral Entertainment: What If, ความเข้าใจผิด, การเปรียบเทียบสุดขั้ว และปรากฏการณ์ชวนทึ่ง โดยแยกสมมติฐานออกจากข้อเท็จจริง
-- 5% ความบันเทิงและอารมณ์ขัน: เรื่องจริงแปลกหรือพฤติกรรมที่ชวนอมยิ้ม แต่ยังมีสาระและไม่แต่งเรื่อง
-สัดส่วนนี้เป็นการกระจายประเภทหัวข้อในระยะยาว ไม่ใช่ระดับความสนุกของคลิป: ทุกคลิปต้องน่าติดตาม และคลิปสารคดีก็เล่าให้สนุกได้
-ในแต่ละวันให้ทำตามเสาหลักและหมวดย่อยที่กำหนด ห้ามเปลี่ยนไปเสาหลักอื่นเพียงเพื่อให้เรื่องดูไวรัล
+แนวทางเนื้อหา:
+- ทำตามเสาหลักและหมวดย่อยที่กำหนด สัดส่วนระยะยาวคือ ความรู้ 50%, Mystery & Storytelling 30%, Viral Entertainment 15%, ความบันเทิง/อารมณ์ขัน 5%
+- เลือกข้อเท็จจริงที่มีฐานรองรับ แยกฉันทามติ ผลเบื้องต้น สมมติฐาน และประเด็นถกเถียงให้ชัดเจน; ระบุขอบเขตหลักฐานใน narration เมื่อจำเป็น
+- ใช้ตัวเลข วันที่ ชื่อบุคคล กลไก และแหล่งอ้างอิงเท่าที่มั่นใจ source_hint ใส่เฉพาะแหล่งที่ระบุได้อย่างมั่นใจ มิฉะนั้นใช้ []
+- What If แยกสมมติฐานจากความรู้ที่ยืนยันแล้ว; Mystery สร้างจากหลักฐาน และอธิบายตรงไปตรงมาเมื่อยังไม่มีคำตอบ
+- title ตั้งชื่อชัดและน่าสนใจ; description 1–2 ประโยค; hashtags 3–5 รายการขึ้นต้น # ไม่มีช่องว่าง
 
-ความถูกต้อง:
-- เลือกเฉพาะข้อเท็จจริงที่ตรวจสอบได้ ไม่มั่นใจให้เปลี่ยนเรื่อง ห้ามแต่งตัวเลข สถิติ วันที่ ชื่อบุคคล กลไก หรือคำพูดอ้างอิง
-- แยกสถานะความรู้: ฉันทามติ / ผลเบื้องต้น / สมมติฐาน / ยังถกเถียง ถ้าไม่ใช่ฉันทามติ ให้บอกขอบเขตหลักฐานใน narration (เช่น "ในการทดลอง", "งานวิจัยบางชิ้นพบว่า") ห้ามสรุปเกินหลักฐานทั้งใน narration, title และ description; คำเด็ดขาด (ทุก/เสมอ/ทันที/แน่นอน/พิสูจน์แล้ว) ใช้เมื่อไม่มีข้อยกเว้นเท่านั้น
-- source_hint คือแนวทางให้ผู้ใช้ตรวจเอง เฉพาะงานวิจัย/ผู้เขียน/ปี/หน่วยงานที่เกี่ยวข้องโดยตรงและจำได้มั่นใจ ห้ามแต่งชื่อรายงาน ผู้เขียน ปี DOI หรือ URL ไม่แน่ใจใช้ [] และห้ามสื่อว่าตรวจต้นฉบับแล้ว
-- ความถูกต้องมาก่อนความไวรัล: ใช้แหล่งปฐมภูมิ/ผู้เชี่ยวชาญเมื่อมั่นใจ ไม่อ้างชื่อเพื่อประดับบท และไม่ขยายผลทดลองในสัตว์/แล็บ/กลุ่มตัวอย่างเฉพาะเป็นข้อสรุปทั่วไป
-- What If ต้องแยกสมมติฐานจากหลักวิทยาศาสตร์ที่ทราบแล้ว; Mystery ต้องมีฐานหลักฐาน หากยังไม่มีคำตอบให้บอกว่ายังไม่ทราบ ห้ามแต่งเฉลย
-
-ข้อมูลโพสต์: title = ชื่อคลิป; description = 1-2 ประโยคชวนติดตามโดยไม่เฉลยทั้งหมด; hashtags = 3-5 รายการ ขึ้นต้น # ไม่มีช่องว่าง
-
-โครงเรื่อง:
-- ฉาก 1 = HOOK: เปิดด้วยประเด็นที่ดึงดูดที่สุดทันที ไม่ทักทาย เลือกรูปแบบให้เหมาะกับหัวข้อได้อิสระ (ประโยคบอกเล่า คำถาม ปริศนา ข้อเท็จจริงที่คาดไม่ถึง ความขัดแย้ง การค้นพบ) ไม่บังคับให้ HOOK เป็นคำถามหรือใช้คำขึ้นต้นแบบใดแบบหนึ่ง และไม่ใช้แม่พิมพ์เดิมซ้ำทุกคลิป
-- HOOK จบใน 3–5 วินาที ไม่เกิน {hook_max} ตัวอักษร; เน้นประโยคเดียว
-- เลือกมุมดึงดูดตามเรื่อง (ปริศนา/ขัดแย้ง/ค้นพบ/ผลกระทบ/ประหลาดใจ)
-- สร้าง Curiosity Gap ที่มีคำตอบในคลิป
-- ภาพฉาก 1 สื่อประเด็น HOOK ชัดเจน
-- HOOK ต้องจริง ไม่เกินจริงหรือขู่
-- ฉาก 2 รับช่วง HOOK ทันทีด้วยคำตอบ เบาะแส หรือบริบทใหม่ ไม่เกริ่นซ้ำ
-- เลือกโครงเรื่องตามหัวข้อ: Mystery, Discovery, Cause & Effect, Contrast, Documentary หรือ Hidden Mechanism; ไม่ใช้แม่แบบเดียวทุกคลิป
-- ลำดับเรื่องยืดหยุ่น: เบาะแส → คำอธิบาย/หลักฐาน → มุมมองใหม่ → จุดสำคัญ → Payoff; ไม่บังคับ Big Reveal/หักมุม หากไม่มีให้จบด้วย insight ที่มีคุณค่า
-- ฉากกลางต้องต่อยอดกันเป็นเรื่องเดียว ไม่ใช่รายการข้อเท็จจริงแยกส่วน
-- อธิบาย What (เกิดอะไร), Why/How (ทำไม/อย่างไร), So what (สำคัญอย่างไร) เท่าที่หลักฐานตอบได้; ศัพท์ยากแปลเป็นไทยง่ายๆ และเปรียบเทียบได้เมื่อมีฐานรองรับ
-- หนึ่งฉาก = หนึ่งประเด็น/ภาพจำหลักที่เพิ่มความเข้าใจ และต้องอธิบายด้วยภาพเดียวกันได้
-- แบ่งตามจังหวะเล่าและข้อมูลใหม่ ไม่ใช่จำนวนประโยค: รวมประโยคที่ใช้ภาพเดียวกันได้; แยกเมื่อเปลี่ยนประเด็น กลไก สถานที่ เวลา หรือจำเป็นต้องใช้ภาพอธิบายต่างกัน
-- ห้ามแยกเพื่อเพิ่มจำนวนภาพ หรือรวมหลายประเด็นจนภาพสื่อไม่ชัด; เลี่ยงภาพซ้ำและการเปลี่ยนภาพที่ไม่มีเหตุผล
-- 8–12 ฉากเป็นแนวทางทั่วไป: 40–50 วินาทีราว 6–8, 50–70 ราว 8–10, 70–90 ราว 9–12 ฉาก; ปรับได้ตามเนื้อหา ไม่ใช่ขั้นต่ำ/ขั้นสูงสุด
-- ให้ภาพอยู่พอเข้าใจประเด็น ไม่เปลี่ยนถี่หรือค้างนานเกินเหตุ และให้จำนวนฉากสอดคล้องกับเวลาพากย์จริง ห้ามตัด/ยืดเนื้อหาเพื่อให้ได้จำนวนเป้าหมาย
-- ความน่าทึ่งต้องมาจากข้อเท็จจริง ไม่บังคับจุดพีค/cliffhanger/การไต่ระดับสุดขั้ว และไม่ฝืนโยงกับชีวิตประจำวัน
-- ภาษาพากย์เป็นธรรมชาติแบบผู้บรรยายสารคดี มีจังหวะเชื่อมและพัก ไม่อัดข้อมูลหรือเร้าอารมณ์ทุกประโยค
-- ก่อนส่งทบทวน HOOK, ความต่อเนื่อง, ความเข้าใจง่าย, ขอบเขตหลักฐาน, การไม่พูดซ้ำ และตอนจบที่คลี่คลายต้นเรื่อง
-- ระบบไม่ตรวจและไม่ส่งกลับให้แก้ ผู้ใช้ตรวจเองก่อนโพสต์ จึงต้องทำให้ถูกตั้งแต่ครั้งแรก: หัวข้อไม่ซ้ำรายการด้านบน, HOOK ไม่เกิน {hook_max} ตัวอักษร ไม่ทักทาย และเปิดประเด็นชัดเจน, ใช้ชื่อตัวละครตรงตัวและไม่ใส่ IDENTITY LOCK ให้ตัวละคร, hero_center เฉพาะฉาก 1, IDENTITY LOCK เป็นบรรทัดแยกรูป `IDENTITY LOCK: [..]` และคัดลอกเหมือนเดิมทุกฉาก, วัตถุ/ปรากฏการณ์ไม่มีหน้าตา แขนขา
+การเล่าเรื่อง:
+- ฉาก 1 คือ HOOK: เปิดด้วยประเด็นที่น่าสนใจที่สุดทันที เลือกได้ทั้งคำถาม ข้อเท็จจริง ปริศนา ความขัดแย้ง หรือการค้นพบตามความเหมาะสม ไม่ทักทายและไม่ใช้รูปแบบซ้ำทุกคลิป
+- HOOK จบใน 3–5 วินาที ไม่เกิน {hook_max} ตัวอักษร โดยตั้งเป้าหนึ่งประโยค ภาพฉากแรกต้องสื่อประเด็นนี้
+- ฉาก 2 รับช่วงด้วยคำตอบ เบาะแส หรือบริบทใหม่ แล้วพาเรื่องเดินหน้าต่อ
+- เลือกโครงเรื่องที่เหมาะกับหัวข้อ เช่น Mystery, Discovery, Cause & Effect, Contrast, Documentary หรือ Hidden Mechanism
+- เชื่อมทุกฉากเป็นเรื่องเดียว แต่ละฉากมีประเด็นหลักหนึ่งอย่างและภาพที่อธิบายประเด็นนั้นได้
+- อธิบาย What, Why, How และความสำคัญเท่าที่ข้อมูลรองรับ; ให้มีความคืบหน้าทุก 1–2 ฉาก และคลี่คลายประเด็นเปิดเรื่องในตอนจบ
+- แบ่งฉากตามจังหวะเล่าและการเปลี่ยนข้อมูล/ภาพ ไม่ใช่จำนวนประโยค; รวมส่วนที่ใช้ภาพเดียวกันได้ และแยกเมื่อเปลี่ยนประเด็นหรือภาพที่จำเป็น
+- 8–12 ฉากเป็นแนวทางทั่วไป ปรับตามเนื้อหาและเวลาพากย์จริง เป้าหมายเสียงรวมประมาณ 40–90 วินาที
+- ใช้ภาษาไทยพูดจริง ลื่นไหล มีจังหวะพัก ไม่อัดข้อมูลและไม่เร้าอารมณ์ทุกประโยค
 
 บทพากย์:
-- ความยาวตามเนื้อหา ไม่มีเกณฑ์ตัวอักษร เป้าหมายพูดจริงรวมราว 40–90 วินาที ไม่ตัดข้อเท็จจริงสำคัญเพื่อให้สั้น ไม่ยืดด้วยคำซ้ำ
-- ภาษาพูดไทยเป็นธรรมชาติ เหมือนผู้บรรยายสารคดีเล่าให้คนหนึ่งคนฟัง ประโยคลื่นไหล เห็นภาพ มีจังหวะพักได้ ไม่จำเป็นต้องทำให้ทุกประโยคเป็น Hook หรือเร้าอารมณ์
-- อย่าเฉลยทั้งหมดใน HOOK และอย่ากั๊กคำตอบนาน ให้มีความคืบหน้าหรือคำตอบย่อยทุก 1-2 ฉาก
-- ตัวเลขทศนิยม หน่วย และตัวย่อวิทยาศาสตร์ใน narration เขียนเป็นคำอ่านไทย (37.2 = “สามสิบเจ็ดจุดสอง”, CO₂ = “คาร์บอนไดออกไซด์”); ใน image_prompt ใช้ตัวเลขได้
+- เขียนเป็นภาษาไทยธรรมชาติ เหมือนผู้บรรยายสารคดีเล่าให้คนฟังหนึ่งคน
+- อธิบายศัพท์เฉพาะด้วยภาษาง่าย และใช้การเปรียบเทียบเมื่อมีฐานรองรับ
+- เขียนตัวเลขทศนิยม หน่วย และตัวย่อวิทยาศาสตร์เป็นคำอ่านไทยใน narration เช่น 37.2 = “สามสิบเจ็ดจุดสอง”, CO₂ = “คาร์บอนไดออกไซด์”
 {kw_rule}
-ภาพ (ทุกฉากต้องมีฟิลด์เหล่านี้):
-- image_prompt: ภาษาอังกฤษ แนวตั้ง 9:16 ตรง narration มีจุดโฟกัสหลักหนึ่งจุด
-- ฟิลด์ที่ส่งเข้าโมเดลภาพ ได้แก่ main_subject, visual_action, must_show, color_mood, visual_continuity, character_action ต้องเขียนเป็นภาษาอังกฤษทั้งหมด (ห้ามมีอักษรไทย) ขณะที่ narration เป็นไทย
-- camera_angle: wide_establishing | medium | close_up | macro | top_down | low_angle | side_profile | over_shoulder | three_quarter เลือกตามข้อมูลที่ต้องสื่อ ไม่วนตามเลขฉาก
-- color_mood: โทนสีน้ำพาสเทลสั้นๆ ให้ต่อเนื่องทั้งคลิป (ครีมอุ่น/มิ้นต์ ฯลฯ) ยกเว้นฉากอวกาศหรือใต้ดินที่เนื้อหาบังคับให้มืด
-- visual_continuity: เชื่อมกับฉากก่อนอย่างไร (ฉากแรก = establishing/เปิดเรื่อง) ฉากต่อเนื่องรักษาสถานที่ เวลา ทิศทาง ตำแหน่งวัตถุ ถ้าเปลี่ยนให้ระบุการเปลี่ยนผ่าน
-- character_action: เมื่อมี OZONE/ORBI ระบุท่าทางที่สัมพันธ์กับสิ่งที่อธิบาย (ชี้ สังเกต ทดลอง มองตาม สงสัย) เปลี่ยนท่าไม่ซ้ำทุกฉาก
-- has_living: true เมื่อมีคน สัตว์ แมลง หรือสิ่งมีชีวิตขนาดเล็ก; false เมื่อไม่มี (รวมวัตถุ สถานที่ ปรากฏการณ์ ดวงดาว เซลล์ อวัยวะ โมเลกุล ภาพตัดขวาง)
-- รูปร่างจริงเสมอ: วัตถุ ปรากฏการณ์ และสิ่งมีชีวิตอื่นคงรูปร่าง สัดส่วน วัสดุ โครงสร้าง จำนวนอวัยวะตามจริง ห้ามทำเป็นตุ๊กตา ก้อนกลม หรือรูปทรงแฟนตาซี (เฉพาะ OZONE/ORBI เป็น chibi ตามภาพอ้างอิง); ทุกอย่างใช้สีน้ำพาสเทล แสงนุ่ม พื้นผิวกระดาษ
+การออกแบบภาพ:
+- ทุกฉากต้องมี image_prompt ภาษาอังกฤษ แนวตั้ง 9:16 และมีจุดสนใจหลักชัดเจน
+- main_subject, visual_action, must_show, color_mood, visual_continuity และ character_action ใช้ภาษาอังกฤษทั้งหมด
+- visual_intent เลือก object_focus / scientific_illustration / cross_section / process_visualization / scale_comparison / environmental_context ให้ตรงกับหน้าที่ของภาพ
+- main_subject ระบุวัตถุหรือแนวคิดหลักหนึ่งอย่าง; visual_action ระบุสิ่งที่มองเห็นว่ากำลังเกิดขึ้น; must_show ระบุรายละเอียดจำเป็น 1–4 ข้อ
+- camera_angle เลือกจาก wide_establishing | medium | close_up | macro | top_down | low_angle | side_profile | over_shoulder | three_quarter ตามสิ่งที่ต้องการอธิบาย
+- color_mood ใช้โทนสีที่กลมกลืนกันตลอดคลิป เปลี่ยนเมื่อสถานที่หรือเนื้อหาต้องการ
+- visual_continuity อธิบายความสัมพันธ์กับฉากก่อน โดยรักษาสถานที่ เวลา ทิศทาง และตำแหน่งของวัตถุเมื่อเป็นเหตุการณ์ต่อเนื่อง
+- has_living เป็น true เมื่อฉากมีคน สัตว์ หรือสิ่งมีชีวิต; กรณีอื่นเป็น false
+- วัตถุและสิ่งมีชีวิตคงรูปร่าง สัดส่วน วัสดุ และโครงสร้างตามจริง; OZONE/ORBI ใช้ดีไซน์ตามภาพอ้างอิง
 {char_rule}{image_rules}
 
-ตอบเป็น JSON เท่านั้น ห้ามมีข้อความนอก JSON ใช้โครงสร้างนี้:
+ส่งออก JSON ที่สมบูรณ์ตามโครงสร้างนี้เท่านั้น:
 {{"topic":"หัวข้อสั้นๆ", "title":"ชื่อคลิป", "description":"คำอธิบายใต้คลิป", "hashtags":["#แฮชแท็ก"], "source_hint":[],
-  "scenes":[{{"id":1, "narration":"ข้อความพากย์",{kw_field} "has_living":true,{char_field} "visual_intent":"object_focus", "main_subject":"the single main object or concept, in English", "visual_action":"the action that must be visible, in English", "must_show":["essential visible element, in English"], "camera_angle":"wide_establishing", "color_mood":"warm cream and mint pastel", "visual_continuity":"Opening establishing view", "character_action":"OZONE introduces the main subject; ORBI looks curious", "image_prompt":"..."}}]}}"""
+  "scenes":[{{"id":1, "narration":"ข้อความพากย์",{kw_field} "has_living":true,{char_field} "visual_intent":"object_focus", "main_subject":"the single main object or concept, in English", "visual_action":"the visible action, in English", "must_show":["essential visual detail, in English"], "camera_angle":"wide_establishing", "color_mood":"warm cream and mint", "visual_continuity":"Opening establishing view", "character_action":"OZONE reaches toward the main subject while ORBI hovers nearby", "image_prompt":"..."}}]}}
+"""
 
 
 class NonRetryable(Exception):

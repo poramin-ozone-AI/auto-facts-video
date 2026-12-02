@@ -1,7 +1,7 @@
 import os
 import re
 
-"""Style and scene prompt builder for storybook watercolor illustrations. v6.8: dimensional watercolor, depth and volume rendering.
+"""Style and scene prompt builder for cinematic 3D documentary visuals. v7.0: concise positive prompt architecture + cinematic 3D character reference lock.
 
 v6.8.1: แก้ prompt ภาพ 5 จุด
   - ฟิลด์ main_subject/visual_action/must_show/color_mood/visual_continuity/character_action ต้องเป็นอังกฤษ (ข้อความไทยถูกทิ้งพร้อม WARNING)
@@ -17,9 +17,9 @@ v4.7: ตัวละครประจำคลิป 2 ตัว (OZONE เด
     ตามภาพที่ส่งจริงของฉากนั้น (ไม่ผูกกับเลข 0/1 ของ input_image_N)
   - ปิดทั้งระบบด้วย CHARACTERS_ENABLED=0
 
-v5.7: ใช้สีน้ำพาสเทลกับรูปร่างจริงทั้งฉากมีชีวิตและไม่มีชีวิต ฉากทุกฉากจึงดูเป็นภาพชุดเดียวกัน
+v5.7: ใช้สไตล์ภาพชุดเดียวกันกับรูปร่างจริงทั้งฉากมีชีวิตและไม่มีชีวิต ฉากทุกฉากจึงดูเป็นภาพชุดเดียวกัน
   - สิ่งมีชีวิต = kawaii chibi (มีหน้าตา) ตามเดิม
-  - ฉากไม่มีชีวิตรักษารูปร่าง วัสดุ และโครงสร้างจริง ใช้สีน้ำพาสเทลเป็นสไตล์การวาด
+  - ฉากไม่มีชีวิตรักษารูปร่าง วัสดุ และโครงสร้างจริง ใช้สไตล์ cinematic 3D เป็นรูปแบบการเรนเดอร์
   - ประเภทฉากมาจากฟิลด์ has_living ที่ AI ระบุต่อฉาก; ถ้าไม่มี/ไม่ถูกต้องใช้ IDENTITY LOCK เป็นตัวสำรอง
   - ฉากมีชีวิต: OZONE/ORBI คงดีไซน์ chibi; สิ่งมีชีวิตอื่นและวัตถุรอบข้างรักษารูปร่างจริง
   - มุมกล้องแยก 2 ชุด (SHOTS_LIVING / SHOTS_NONLIVING) ชุดไม่มีชีวิตไม่มีคำว่า "characters"
@@ -33,21 +33,21 @@ v4.2: น่ารัก (kawaii chibi) เฉพาะ "สิ่งมีช�
 v4.0: สไตล์ kawaii chibi ตามภาพตัวอย่าง + สั่งภาพเต็มขอบ (full-bleed, no border/frame/margin) เฉพาะใน prompt
 (ไม่มีขั้น crop) ตัดคำว่า "cream paper may show / paper margin" ที่เคยชวนให้โมเดลวาดขอบกระดาษออก
 
-v3.8 (phase A): IMAGE_DETAIL_LEVEL = "rich" (default) or "standard" controls how much storybook detail
+v3.8 (phase A): IMAGE_DETAIL_LEVEL = "rich" (default) or "standard" controls how much cinematic detail
 the style asks for, and how detailed the script writer's image_prompt must be (see 1_generate_script.py).
 """
 
 _STYLE_BASE = (
-    "Dimensional watercolor illustration: translucent washes, fine dark-brown ink details, subtle paper grain, "
-    "solid volumetric forms with rounded thickness and overlapping parts, distinct foreground, subject and background. "
-    "Full-bleed canvas. "
+    "Premium cinematic 3D documentary render, physically based materials, refined realistic surface detail, "
+    "cinematic global illumination, controlled volumetric light, natural atmospheric depth, subtle lens response, "
+    "solid three-dimensional forms, coherent perspective and polished feature-animation quality. Full-bleed frame. "
 )
-# OZONE/ORBI retain their chibi designs; other living things and surrounding objects keep real forms.
+# OZONE and ORBI follow their supplied 3D character references; documentary subjects retain accurate real-world forms.
 _STYLE_LIVING = (
-    "OZONE and ORBI keep their chibi designs; all other living things and objects keep realistic "
-    "species-specific anatomy, proportions, markings, limb counts and structure. "
+    "OZONE and ORBI retain the exact established 3D character designs from their attached reference images. "
+    "All other living things keep realistic species-specific anatomy, proportions, markings, limb counts and structure. "
 )
-# Nonliving subjects retain realistic forms, materials and structure; watercolor is the rendering medium.
+# Nonliving subjects retain realistic forms, materials and structure in cinematic 3D rendering.
 _STYLE_NONLIVING = (
     "Real-world shape, proportions, materials and connected mechanical structure, "
     "with visible thickness and distinct front and side planes. "
@@ -119,7 +119,7 @@ CAMERA_GUIDANCE = {
 # Keep important information clear of the subtitle band without forcing every subject
 # into the same center position. Character placement rules remain authoritative.
 SAFE_AREA_GUIDANCE = (
-    "Vertical 9:16, main subject fully inside the frame, faces and essential details above the lower 18% subtitle band. "
+    "Vertical 9:16, main subject fully inside the frame and filling most of the frame height, faces and essential details above the lower 18% subtitle band. "
     "Blank, clean surfaces and backgrounds; the only lettering is a scientific symbol or formula the scene requires, "
     "such as O\u2082."
 )
@@ -206,13 +206,13 @@ CHARACTERS_ENABLED = os.getenv("CHARACTERS_ENABLED", "1").strip().lower() not in
 CHARACTERS = {
     "ozone": {
         "name": "OZONE",
-        "ref": "assets/characters/ozone.png",
-        "desc": "a chibi boy with silver-white hair fading to mint green and a white and green space jacket",
+        "ref": "assets/characters/ozone_master_sheet.webp",
+        "desc": "young 3D space explorer with tousled silver-white hair, mint-teal highlights, blue eyes, and the canonical white, graphite and cyan explorer suit shown in the master sheet; preserve its full-body design, backpack, gloves, knee guards and boots",
     },
     "robot": {
         "name": "ORBI",
-        "ref": "assets/characters/robot.png",
-        "desc": "a small round white floating robot with a black screen face and green glowing details",
+        "ref": "assets/characters/orbi_master_sheet.webp",
+        "desc": "compact floating 3D AI robot with one glossy white spherical body, curved black display, cyan LED face, cyan side pods and small appendages, matching the canonical white-and-cyan design in the master sheet",
     },
 }
 
@@ -250,8 +250,11 @@ PLACEMENTS = {
 }
 PLACEMENT_ORDER = list(PLACEMENTS)  # hero_center ใช้เฉพาะฉากฮุก (ฉากที่ 1)
 # v5.2: ฉากที่ไม่ใช่ฉาก 1 -> OZONE ยืนมุมซ้ายล่างบนพื้นเสมอ ส่วน ORBI วางตำแหน่งอิสระ (ลอยห่างวัตถุหลัก สีหน้าสงสัย)
-OZONE_BOTTOM_LEFT = "OZONE stands on the ground at the left, medium size, full body, face clearly visible, looking toward the main subject"
-ORBI_FREE = "Exactly one ORBI floats close beside OZONE at shoulder height, looking toward the main subject"
+OZONE_BOTTOM_LEFT = "OZONE on the left side, medium size, full body and face clearly visible, on the same ground and in the same light as the main subject"
+ORBI_FREE = "Exactly one ORBI, a single ball-shaped body, hovers in mid-air close beside OZONE at shoulder height"
+# v6.8.2: ฉาก 1 (hero_center) ใช้คำบอกตำแหน่งแยกตามตัวละคร เพื่อให้ ORBI ลอยเหมือนฉากอื่น
+OZONE_HERO = "OZONE near the center of the frame, clearly smaller than the main subject, on the same ground and in the same light"
+ORBI_HERO = "Exactly one ORBI, a single ball-shaped body, hovers in mid-air at OZONE's shoulder height, clearly smaller than the main subject"
 NEVER_ZONE = "The bottom-right corner holds calm background only."
 # คำที่ห้ามอยู่ใน image_prompt ของฉากที่มีตัวละคร (มุมขวาล่าง)
 BOTTOM_RIGHT_RE = re.compile(
@@ -277,10 +280,11 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
         for i, cid in enumerate(ids)
     ]
     head = (
-        "Characters follow the attached reference images (design, colors, outfit): "
+        "Use the attached images as exact character identity references: "
         + "; ".join(parts)
-        + ". Paint the scene's own background and ground around them. Each appears once, pose and expression follow "
-        "the scene. They are small supporting guides beside the main subject, which stays the largest, fully visible focal point. "
+        + ". Preserve each design, silhouette, proportions, signature colors, outfit and defining details. "
+        "Change only pose, expression and action. Render characters in matching cinematic 3D lighting. "
+        "Each appears once as a small guide; the main subject remains largest and fully visible. "
     )
     if placement == "bottom_left":
         pos = []
@@ -290,7 +294,12 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
             pos.append(ORBI_FREE)
         place = ". ".join(pos)
     else:
-        place = PLACEMENTS["hero_center"]
+        pos = []
+        if "ozone" in ids:
+            pos.append(OZONE_HERO)
+        if "robot" in ids:
+            pos.append(ORBI_HERO)
+        place = ". ".join(pos)
     return head + place + ". " + NEVER_ZONE
 
 
@@ -393,6 +402,17 @@ def build_prompt(scene: dict) -> str:
     mood = strip_cute_words(english_field(scene.get("color_mood", ""), "color_mood", sid))
     continuity = strip_cute_words(english_field(scene.get("visual_continuity", ""), "visual_continuity", sid))
     character_action = strip_cute_words(english_field(scene.get("character_action", ""), "character_action", sid)) if char_ids else ""
+    # v6.8.2: ท่าทางตัวละครมาจาก character_action เสมอ; ถ้า AI ไม่ให้มา ใช้คำสั่งสำรองให้ทำกิจกรรมกับวัตถุหลัก
+    if char_ids:
+        if character_action:
+            char_action_instruction = f"Character action (pose and expression follow this): {character_action}."
+        else:
+            char_action_instruction = (
+                "Character action: each character performs a visible action tied to the main subject, "
+                "such as reaching toward it, examining it closely or reacting to it."
+            )
+    else:
+        char_action_instruction = ""
     # v6.8.1: must_show_text is not sent to the image model (the renderer has no text overlay); the image stays clean.
     # Mandatory information is never shortened. Style (dimension + lighting) is one merged block.
     # Optional guidance is appended in descending priority and omitted first when the prompt budget is reached.
@@ -404,7 +424,7 @@ def build_prompt(scene: dict) -> str:
         "Essential visible elements: " + "; ".join(must_show) + "." if must_show else "",
         identity_instruction,
         char_instruction,
-        f"Character action: {character_action}." if character_action else "",
+        char_action_instruction,
         camera_instruction,
         style,
         SAFE_AREA_GUIDANCE,
