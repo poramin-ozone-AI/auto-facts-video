@@ -1,4 +1,4 @@
-# Auto Facts Video v6.8.1 — คลิปความรู้แปลกๆ อัตโนมัติ (ฟรี 100%)
+# Auto Facts Video v7.0 — คลิปความรู้แปลกๆ อัตโนมัติ (ฟรี 100%)
 
 สร้างวิดีโอสั้นภาษาไทย **1080×1920 (9:16)** วันละ 1 คลิปบน **GitHub Actions** ด้วย Free Tier เท่านั้น ความยาวและจำนวนฉากปรับตามเนื้อหา (เป้าหมายพูดจริง ~40–90 วินาที) ผู้ใช้ดาวน์โหลดไฟล์ MP4 โดยตรงจาก GitHub Releases แล้วตรวจและโพสต์เอง
 
@@ -15,13 +15,27 @@
 | 0 | `0_check_models.py` | เตือนถ้าชื่อโมเดล Gemini ใน env ไม่อยู่ในรายการ API (ไม่ทำให้ล้ม) |
 | 1 | `1_generate_script.py` | เขียนบท JSON: Gemini หลายรุ่น → Groq สำรอง; หมุนหมวดตามวัน; **ตรวจหัวข้อซ้ำ 60 เรื่องล่าสุดเท่านั้น**; คุณภาพอื่นคุมด้วย Prompt |
 | 2 | `2_generate_voice.py` | เสียงพากย์ Gemini TTS (Puck) → edge-tts สำรองทั้งคลิป; วัดความยาวจริง |
-| 3 | `3_generate_images.py` | ภาพ 720×1280 สีน้ำพาสเทลด้วย Cloudflare FLUX.2 klein 4B; Prompt รายฉากมี Visual Intent และกฎความชัด/ข้อความ (ไม่มี Vision AI semantic QC) |
+| 3 | `3_generate_images.py` | ภาพ 720×1280 Cinematic 3D Documentary ด้วย Cloudflare FLUX.2 klein 4B; Prompt รายฉากมี Visual Intent และกฎความชัด/ข้อความ (ไม่มี Vision AI semantic QC) |
 | 4 | `4_render_video.py` | เรนเดอร์ภาพนิ่ง + ซับเบิร์น + ปรับความดัง 2-pass (-14 LUFS) → `output.mp4` |
 | 5 | `5_save_history.py` | บันทึกหัวข้อที่ใช้แล้ว (หลังคลิปเต็มสำเร็จเท่านั้น) |
 | 6 | `6_quality_check.py` | ตรวจ 1080×1920, 30 fps, stream; เตือนถ้ายาว > 180 วิ หรือความดังเพี้ยน |
 | — | `wip.py` | (v6.3.2) ระบบทำต่อจากรอบที่ล้ม: `decide` ก่อนเริ่มขั้น 1 ตัดสินใจว่าจะทำต่อหรือเริ่มบทใหม่, `mark` ท้ายงานบันทึกสถานะ; เก็บบท/เสียง/ภาพที่ทำเสร็จไว้ใน Actions cache (ไม่ใช้ในโหมดทดสอบ) |
 
-ไฟล์อื่น: `style.py` (สไตล์ภาพ/Visual Intent/ตัวละคร/IDENTITY LOCK), `subtitles.py` (ซับไทย + คำสำคัญสีเหลือง), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `assets/characters/` (ภาพอ้างอิง OZONE/ORBI — **ต้อง commit**)
+ไฟล์อื่น: `style.py` (สไตล์ภาพ/Visual Intent/ตัวละคร/IDENTITY LOCK), `subtitles.py` (ซับไทย + คำสำคัญสีเหลือง), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `assets/characters/` (ภาพอ้างอิง 3D OZONE/ORBI — **ต้อง commit เฉพาะ ozone.png และ robot.png**)
+
+## v7.0: Prompt Optimization
+- ปรับ Prompt เขียนบทให้กระชับและแบ่งหน้าที่ชัดเจน: ความถูกต้อง, การเล่าเรื่อง, บทพากย์ และการออกแบบภาพ
+- ลดคำสั่งปฏิเสธและข้อความซ้ำ โดยใช้คำสั่งเชิงบวกที่บอกผลลัพธ์ที่ต้องการอย่างตรงไปตรงมา
+- ปรับกฎภาพให้เรียงลำดับ Subject → Action → Setting → รายละเอียดสำคัญ พร้อมแยก Visual Intent, Composition, Camera และ Lighting
+- ย่อคำสั่งตัวละคร OZONE/ORBI โดยคง Character Reference, placement และบทบาทตัวประกอบ
+- คง JSON field ที่ Pipeline เดิมใช้งาน, API/provider/model, TTS, subtitle, render, resume และ GitHub Actions
+- ไม่เพิ่มระบบตรวจสอบเนื้อหา, Validator, Vision AI หรือขั้นตอน QC ใหม่
+
+## v6.9: Cinematic 3D Character Identity Lock
+- เปลี่ยนสไตล์ภาพจาก dimensional watercolor เป็น Premium Cinematic 3D Documentary; คงมิติ แสงเงา และองค์ประกอบภาพเดิม
+- เปลี่ยนภาพอ้างอิง OZONE/ORBI เป็น Character Reference 3D ชุดใหม่ แยกไฟล์และใช้ไฟล์อ้างอิงที่ runtime ส่งให้โมเดลเฉพาะ `ozone.png` และ `robot.png`
+- เพิ่มคำสั่ง identity consistency ให้รักษาใบหน้า ทรงผม สัดส่วน ชุด วัสดุ สี และรายละเอียดประจำตัว; ท่าทาง/สีหน้าเปลี่ยนตามฉากได้
+- คง Cloudflare FLUX.2 klein 4B, API/provider, TTS, subtitle, render, resume และ pipeline เดิม
 
 ## v6.7: Visual Storytelling & Image Relevance
 
@@ -92,7 +106,7 @@ Workflow ใช้ `contents: write` เพื่อสร้าง GitHub Relea
 - **Prompt เขียนบท:** เลือกโครงเรื่องให้เหมาะกับหัวข้อ ไม่บังคับ Big Reveal; เชื่อมฉากเป็นเรื่องเดียว อธิบาย What/Why/How/So what ตามหลักฐาน และใช้ภาษาไทยธรรมชาติ; HOOK ≤ 60 ตัวอักษร ไม่ทักทายและไม่บังคับรูปแบบ; แยกข้อเท็จจริง/ผลเบื้องต้น/สมมติฐาน; ห้ามแต่งตัวเลขและแหล่งอ้างอิง
 - **สัดส่วนเนื้อหา 50/30/15/5** ในรอบ 20 วัน: 50% สารคดีและความรู้, 30% Mystery & Storytelling, 15% Viral Entertainment, 5% ความบันเทิงและอารมณ์ขัน (เป็นสัดส่วนการเลือกประเภทหัวข้อ ไม่ใช่ระดับความสนุกของแต่ละคลิป)
 - **จำนวนฉาก** 8–12 เป็นเป้าหมายทั่วไป ไม่ถูกบังคับ
-- **ภาพ:** สีน้ำพาสเทล รูปร่างจริง; มี `camera_angle`, `color_mood`, `visual_continuity`, `character_action` ต่อฉาก; สิ่งเดิมที่ปรากฏซ้ำใช้ `IDENTITY LOCK`
+- **ภาพ:** Cinematic 3D Documentary รูปร่างจริง; มี `camera_angle`, `color_mood`, `visual_continuity`, `character_action` ต่อฉาก; สิ่งเดิมที่ปรากฏซ้ำใช้ `IDENTITY LOCK`
 - **ตัวละคร OZONE/ORBI:** เลือกใช้ตามเนื้อหา รูปลักษณ์มาจากภาพอ้างอิง ฉาก 1 (ถ้ามี) = `hero_center` (อยู่ใกล้กลางภาพ แต่เป็นตัวประกอบเล็กกว่าวัตถุหลัก), ฉากอื่น = `bottom_left`, ห้ามมุมขวาล่าง; ปิดทั้งระบบด้วย `CHARACTERS_ENABLED=0`
 - **เสียง:** ใช้ Gemini TTS Voice `Puck`; ให้ระบบตีความอารมณ์ตามความหมายของบทและบริบทฉากก่อน/หลัง; ปรับความดัง 2-pass -14 LUFS / -1 dBTP + limiter
 - **ซับ:** บรรทัดเดียว คำสำคัญสีเหลือง เวลาแบ่งตามสัดส่วนตัวอักษรแล้วขยับชิดช่วงเงียบจริง; ถ้าซับฉากใดล้ม ระบบเรนเดอร์ใหม่ทั้งคลิปโดยไม่มีซับ
@@ -137,6 +151,6 @@ Workflow ใช้ `contents: write` เพื่อสร้าง GitHub Relea
 
 ## v6.8 — Depth & Volume Rendering
 
-ภาพใช้สีน้ำพาสเทลโดยคงรูปทรงสามมิติ: คำสั่งภาพระบุปริมาตร/ความหนา/ระนาบด้านหน้าและด้านข้าง, ระยะ foreground/midground/background, ทิศทางแสง, เงาบนวัตถุและเงาตกกระทบ รวมถึงมุมกล้องที่เลือกตามฉาก ค่าเริ่มต้น `IMAGE_DETAIL_LEVEL=rich`; ตั้ง `standard` ได้เมื่อต้องการลดรายละเอียดเสริม แต่ยังคงมิติพื้นฐาน
+ภาพใช้ Cinematic 3D Documentary โดยคงรูปทรงสามมิติ: คำสั่งภาพระบุปริมาตร/ความหนา/ระนาบด้านหน้าและด้านข้าง, ระยะ foreground/midground/background, ทิศทางแสง, เงาบนวัตถุและเงาตกกระทบ รวมถึงมุมกล้องที่เลือกตามฉาก ค่าเริ่มต้น `IMAGE_DETAIL_LEVEL=rich`; ตั้ง `standard` ได้เมื่อต้องการลดรายละเอียดเสริม แต่ยังคงมิติพื้นฐาน
 
 การเปลี่ยนแปลงนี้ปรับเฉพาะ Prompt/Style และเกณฑ์ตรวจด้วยสายตา ไม่ได้เพิ่ม Vision AI QC และยังต้องตรวจภาพตัวอย่างจาก API จริงก่อนเผยแพร่

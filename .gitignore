@@ -1,6 +1,20 @@
-# ไฟล์ชั่วคราวที่ระบบสร้างตอนรัน (ไม่ต้อง commit)
-# ประวัติหัวข้อเก็บข้ามรันด้วย GitHub Actions cache ไม่ได้ commit กลับ repo
+# Generated outputs and runtime state
 output/*
-!output/.gitkeep
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local secrets and environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

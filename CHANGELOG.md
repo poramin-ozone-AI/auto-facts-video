@@ -1,3 +1,38 @@
+# v7.0.1 — Character Master Sheets
+
+- Use the supplied OZONE and ORBI master sheets as runtime image references.
+- Preserve the existing character reference API and scene-selection behavior.
+- Retain the focused PNG references as source assets; no new QC or pipeline stage was added.
+
+# v7.0 (2026-12-02) — Prompt & JSON Optimization
+
+- ปรับ Script Prompt ให้กระชับ แบ่งคำสั่งเป็นเนื้อหา การเล่าเรื่อง บทพากย์ และการออกแบบภาพ
+- ลดคำสั่งปฏิเสธและข้อความซ้ำ เปลี่ยนเป็นคำสั่งเชิงบวกที่ระบุผลลัพธ์ชัดเจน โดยคงข้อกำหนดสำคัญด้านความถูกต้องและรูปแบบ JSON
+- ปรับ Image Prompt Rules ให้จัดลำดับ Subject, Action, Setting, Visual Intent, Composition, Camera และ Lighting
+- ย่อ Character Prompt สำหรับ OZONE/ORBI โดยคงการอ้างอิงภาพ รูปลักษณ์ ตำแหน่ง และการเป็นตัวประกอบ
+- คง JSON field ที่สคริปต์ขั้นถัดไปใช้งานและคงพฤติกรรม Pipeline เดิม
+- ไม่เพิ่ม Validator, Fact Checker, Vision AI, QC หรือขั้นตอนการผลิตใหม่
+- ทำความสะอาดแพ็กเกจ: ตัด `__pycache__`, `.pyc`, `output/.gitkeep` และ `assets/characters/reference_sheets/` ซึ่งไม่ได้ถูกส่งให้โมเดลภาพออกจากชุดไฟล์สำหรับ commit; คง `ozone.png` และ `robot.png` ที่ runtime ใช้งาน
+
+# v6.9 (2026-12-02) — Cinematic 3D Character Identity Lock
+
+- เปลี่ยนสไตล์ภาพหลักจาก dimensional watercolor เป็น Premium Cinematic 3D Documentary; เน้นวัสดุสมจริง แสงภาพยนตร์ global illumination และ atmospheric depth
+- เปลี่ยนภาพอ้างอิงตัวละครเป็นดีไซน์ 3D ใหม่ตามภาพ Character Reference ที่ผู้ใช้เลือก: OZONE และ ORBI แยกภาพกัน
+- เก็บ Character Sheet ต้นฉบับไว้ใน `assets/characters/reference_sheets/` และใช้ภาพ crop เฉพาะตัวละครเป็นภาพอ้างอิงที่ส่งเข้า Cloudflare
+- ปรับคำอธิบายและ Character Identity Lock ให้รักษาใบหน้า/ทรงผม/สัดส่วน/ชุด/รูปทรงหุ่นยนต์/วัสดุ/สี/รายละเอียดประจำตัว; อนุญาตให้เปลี่ยนท่าทางและสีหน้าตามฉาก
+- คงการเลือกตัวละครรายฉาก, Visual Intent, prompt scene facts, Cloudflare FLUX.2 klein 4B, API/provider, TTS, subtitle, render, resume และ workflow เดิม
+- ยังไม่ได้เรียก Cloudflare API จริง; ต้องทดสอบภาพจริงและตรวจด้วยสายตาเพื่อยืนยันความสม่ำเสมอของตัวละคร
+
+# v6.8.2 (2026-12-02) — Character Look & Action Prompt Fixes
+
+- ORBI: เปลี่ยน `desc` เป็นคำบอกลักษณะเชิงบวก (ลูกกลมเดียว ลำตัวคือหัว ลอยกลางอากาศ) และเพิ่ม `ORBI_HERO` ให้ฉาก 1 (`hero_center`) ลอยเหมือนฉากอื่น เดิมฉาก 1 ไม่มีประโยคลอยเลย ORBI จึงถูกวาดเป็นตัวยืนมีแขนขา
+- ภาพอ้างอิงบอกเฉพาะรูปลักษณ์ (ดีไซน์ สี ชุด) ท่าทางและสีหน้าให้วาดใหม่ตาม `character_action` ของฉาก
+- ตัดคำสั่ง "stands... looking toward the main subject" ที่บังคับท่ายืนเหมือนกันทุกฉาก (`OZONE_BOTTOM_LEFT`) เหลือเฉพาะตำแหน่ง/ขนาด; `hero_center` แยกคำสั่งตามตัวละคร (`OZONE_HERO`, `ORBI_HERO`)
+- `character_action` เป็นคำสั่ง mandatory ที่บอกว่าท่าทางต้องตามนี้ และมีคำสั่งสำรอง (ทำกิจกรรมกับวัตถุหลัก) เมื่อ AI ไม่ได้ให้ค่ามา
+- Prompt เขียนบท: `character_action` ต้องเป็นประโยคกริยาที่เห็นภาพ ระบุส่วนร่างกายและสิ่งที่ทำกับวัตถุ ท่าไม่ซ้ำฉากก่อน; `visual_continuity` ฉากติดกันที่เป็นวัตถุเดียวกันต้องต่างมุม/ส่วน/ระยะ; `image_prompt` ให้วัตถุหลักเต็มความสูงภาพ
+- `SAFE_AREA_GUIDANCE`: เพิ่ม "filling most of the frame height"
+- ไม่แตะการเรนเดอร์ (ภาพนิ่งตามเดิม) ไม่เปลี่ยน API/provider/model; ยังไม่ได้ทดสอบกับ Cloudflare API จริง ต้องรัน test mode และตรวจภาพด้วยสายตา
+
 # v6.8.1 (2026-12-01) — Image Prompt Fixes
 
 - ฟิลด์ `main_subject`, `visual_action`, `must_show`, `color_mood`, `visual_continuity`, `character_action` ต้องเป็นอังกฤษ: เปลี่ยน placeholder ใน JSON ตัวอย่างเป็นอังกฤษ เพิ่มกฎใน `1_generate_script.py` และ `build_prompt` ทิ้งค่าที่มีอักษรไทยพร้อม WARNING
