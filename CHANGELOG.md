@@ -1,3 +1,14 @@
+# Changelog
+
+## v7.1 — Scene pacing, creative freedom, focused character references
+
+- Removed all image-generation prompt instructions that direct whether lettering, text, symbols or formulas should appear. Subtitle rendering remains unchanged.
+- Tightened script scene pacing guidance toward 2–4 seconds of narration per scene, with long visual beats split at natural content changes.
+- Switched runtime character references from multi-pose master sheets to focused OZONE/ORBI images to reduce reference-sheet layouts being copied into generated scenes.
+- Clarified that character references define identity only and each selected character should appear once as an integrated scene subject.
+- Added technical image QC for valid 9:16 scene files, byte-identical duplicate images, and scene durations over five seconds; semantic visual review remains manual.
+- Updated the visual QC checklist to judge all visible elements by relevance and factual fit, rather than banning text categorically.
+
 # v7.0.1 — Character Master Sheets
 
 - Use the supplied OZONE and ORBI master sheets as runtime image references.
