@@ -1,4 +1,4 @@
-"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v7.3 Dynamic Character Behavior)
+"""ขั้น 1: สร้างบทความรู้แปลกๆ + แบ่งฉาก -> output/script.json (v7.1 Scene Pacing & Creative Image Direction)
 
 ผู้ให้บริการ: Gemini (หลัก, ลองหลายรุ่นตามลำดับ) -> Groq (สำรอง) ทั้งคู่มี free tier
 Secrets: GEMINI_API_KEY (จำเป็น), GROQ_API_KEY (แนะนำเป็นตัวสำรอง)
@@ -82,14 +82,11 @@ def character_prompt_parts() -> tuple[str, str]:
     o, r = CHARACTERS["ozone"]["name"], CHARACTERS["robot"]["name"]
     rule = (
         f"- Characters: {o} (young space explorer) and {r} (compact floating AI robot). Their attached references define their appearance.\\n"
-        "- Use characters when their visible reaction, demonstration, interaction or scale reference adds value; keep [] when they would distract from an essential scientific structure. When present, make behavior visually specific and unmistakable.\\n"
-        f"- Name them exactly {o} and {r} in image_prompt. References define identity, not pose: vary posture, limb position, facial expression and action while preserving recognizable design, signature colors and proportions.\\n"
-        f"- For {o}, describe a readable full-body pose, a specific facial expression and purposeful interaction with the subject/environment (brace against wind, hunch and shiver, wipe sweat, shield eyes, recoil, crouch, climb, balance, inspect or celebrate).\\n"
-        f"- For {r}, describe a distinct complementary action using hover height, tilt, rotation, direction and distance plus a cyan screen expression. Do not merely say it hovers nearby.\\n"
-        "- Set character_action as 1–3 concise English clauses: OZONE body pose/action + expression; ORBI distinct movement/reaction when present; and physical/environmental interaction. Make it observable in one still frame.\\n"
-        "- React to conditions supported by narration: cold = huddle/shiver/rub arms; heat = sweat/fan/squint/seek shade; wind = lean/brace; rain = shield/shelter; force = brace/stumble/grip; danger = recoil/protect; discovery = lean in/point/inspect. Never invent weather or temperature.\\n"
-        "- Vary actions across consecutive scenes; avoid repeating standing, smiling, pointing or generic looking. Prefer a different action verb, pose silhouette and emotional beat in each scene. Narration remains the sole voice.\\n"
+        "- Add characters when they support the scene or clarify scale; use [] when the subject is best shown alone.\\n"
+        f"- Name them exactly {o} and {r} in image_prompt. Describe a visible action and a pose that fits the narration; the reference images define appearance.\\n"
+        f"- {r} appears as one floating character. Describe screen expression only when it adds meaning. Narration remains the sole voice.\\n"
         f"- When present, use placement: scene 1 = hero_center, with characters smaller than the main subject; later scenes = bottom_left, with {o} on the same ground and {r} hovering nearby. Keep the main subject fully readable.\\n"
+        "- Set character_action to a concise, observable English action for the characters in that scene.\\n"
     )
     return rule, ' "characters": ["ozone", "robot"], "placement": "hero_center",'
 
@@ -221,14 +218,6 @@ PROMPT = """คุณเป็นนักเขียนบทและผู�
 การออกแบบภาพ:
 - ทุกฉากต้องมี image_prompt ภาษาอังกฤษ แนวตั้ง 9:16 และมีจุดสนใจหลักชัดเจน
 - main_subject, visual_action, must_show, color_mood, visual_continuity และ character_action ใช้ภาษาอังกฤษทั้งหมด
-- เมื่อมีตัวละคร character_action ต้องระบุท่าทางที่อ่านออกทันที: ลำตัว/แขนขา + สีหน้า + ปฏิสัมพันธ์กับวัตถุหรือสภาพแวดล้อม; ถ้ามี ORBI ให้ระบุการเคลื่อนที่/เอียง/หมุน/ระดับการลอยและสีหน้าหน้าจอที่ต่างจาก OZONE
-- ให้ตัวละครตอบสนองต่ออุณหภูมิและแรงแวดล้อมตามข้อมูลจริงของฉาก (หนาว/ร้อน/ลม/ฝน/แรงกระแทก/อันตราย/การค้นพบ) ห้ามแต่งสภาพอากาศหรืออุณหภูมิที่ narration ไม่รองรับ
-- เปลี่ยน action และ silhouette ระหว่างฉากติดกัน; หลีกเลี่ยงการยืนเฉย ยิ้ม มอง หรือชี้ซ้ำๆ โดยไม่มีเหตุผล
-- character_action ต้องเป็นคำอธิบายภาษาอังกฤษ 1–3 วลีที่เห็นได้ในภาพนิ่ง ไม่ใช่คำสั่งนามธรรม
-- เมื่อมีตัวละคร character_action ต้องระบุท่าทางที่อ่านออกทันที: ลำตัว/แขนขา + สีหน้า + ปฏิสัมพันธ์กับวัตถุหรือสภาพแวดล้อม; ถ้ามี ORBI ให้ระบุการเคลื่อนที่/เอียง/หมุน/ระดับการลอยและสีหน้าหน้าจอที่ต่างจาก OZONE
-- ให้ตัวละครตอบสนองต่ออุณหภูมิและแรงแวดล้อมตามข้อมูลจริงของฉาก (หนาว/ร้อน/ลม/ฝน/แรงกระแทก/อันตราย/การค้นพบ) ห้ามแต่งสภาพอากาศหรืออุณหภูมิที่ narration ไม่รองรับ
-- เปลี่ยน action และ silhouette ระหว่างฉากติดกัน; หลีกเลี่ยงการยืนเฉย ยิ้ม มอง หรือชี้ซ้ำๆ โดยไม่มีเหตุผล
-- character_action ต้องเป็นคำอธิบายภาษาอังกฤษ 1–3 วลีที่เห็นได้ในภาพนิ่ง ไม่ใช่คำสั่งนามธรรม
 - visual_intent เลือก object_focus / scientific_illustration / cross_section / process_visualization / scale_comparison / environmental_context ให้ตรงกับหน้าที่ของภาพ
 - main_subject ระบุวัตถุหรือแนวคิดหลักหนึ่งอย่าง; visual_action ระบุสิ่งที่มองเห็นว่ากำลังเกิดขึ้น; must_show ระบุรายละเอียดจำเป็น 1–4 ข้อ
 - camera_angle เลือกจาก wide_establishing | medium | close_up | macro | top_down | low_angle | side_profile | over_shoulder | three_quarter ตามสิ่งที่ต้องการอธิบาย

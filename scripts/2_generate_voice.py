@@ -8,9 +8,6 @@
    เพื่อป้องกันเสียงคนละคนปนกันในคลิปเดียว
 3. เมื่อ RESUME_FROM_WIP=1 จะตรวจ manifest และไฟล์เสียงรายฉาก แล้วสร้างเฉพาะฉากที่ยังขาด/ไม่ตรงกับบทและการตั้งค่า
    โดยล็อก provider/model เดิมตลอดคลิป; ถ้าต้อง fallback จาก Gemini จะสร้าง Edge ใหม่ทั้งคลิป
-4. v7.2 ตรวจเสียงจริงด้วย faster-whisper รายฉาก; Retry เฉพาะฉากสูงสุด 2 ครั้ง
-   ถ้า Gemini ยังไม่ผ่านจะ fallback เป็น Edge ทั้งคลิป; Edge ไม่ผ่าน = หยุด
-5. เมื่อ Voice QC ผ่าน จะสร้าง ASR-segment-anchored subtitle timing; หาก Alignment ล้มเหลวจะใช้ Legacy Subtitle
 
 ตัวแปร env ที่ปรับได้:
   - GEMINI_TTS_MODEL (ค่าเริ่มต้น: gemini-3.8-flash-tts รองรับภาษาไทย)
@@ -40,9 +37,6 @@ import sys
 import time
 import edge_tts
 import requests
-
-import voice_qc
-import speech_alignment
 
 OUT = pathlib.Path("output")
 AUD = OUT / "audio"
@@ -90,18 +84,6 @@ def voice_already_done(data: dict) -> bool:
             next_text = scenes[idx + 1].get("narration", "") if idx + 1 < len(scenes) else ""
             if not cached_scene(scene, provider, model, manifest, previous_text, next_text):
                 return False
-            qc_path = pathlib.Path("output/voice_qc") / f"scene_{int(scene['id']):02d}.json"
-            if os.getenv("VOICE_QC_ENABLED", "1") == "1":
-                try:
-                    qc_data = json.loads(qc_path.read_text(encoding="utf-8"))
-                    if qc_data.get("status") != "PASS":
-                        return False
-                except Exception:
-                    return False
-            if os.getenv("SUBTITLE_ALIGNMENT_ENABLED", "1") == "1":
-                align_path = pathlib.Path("output/alignment") / f"scene_{int(scene['id']):02d}.json"
-                if not align_path.is_file():
-                    return False
         return True
     except Exception:
         return False
@@ -503,67 +485,6 @@ async def generate_all_edge(scenes: list[dict]) -> list[tuple[pathlib.Path, floa
         results.append((p, dur))
     return results
 
-
-def run_voice_qc_and_alignment(scenes, results, provider):
-    """ตรวจเสียงจริงรายฉาก; Retry เฉพาะฉาก และสร้าง Alignment เมื่อ QC ผ่าน"""
-    if os.getenv("VOICE_QC_ENABLED", "1") != "1":
-        print("[Voice QC] ปิดด้วย VOICE_QC_ENABLED=0")
-        return results
-
-    max_retries = max(0, int(os.getenv("VOICE_QC_MAX_RETRIES", "2")))
-    checked_results = list(results)
-    failed = []
-    for idx, (scene, item) in enumerate(zip(scenes, checked_results)):
-        path, duration = item
-        report = voice_qc.check_scene(
-            scene["id"], scene.get("narration", ""), path, scene.get("keywords") or []
-        )
-        retry = 0
-        while report["status"] != "PASS" and retry < max_retries:
-            retry += 1
-            print(f"[Voice QC] ฉาก {scene['id']} ไม่ผ่าน -> สร้างเสียงใหม่ครั้งที่ {retry}/{max_retries}")
-            if provider == "gemini":
-                model = USED_TTS_MODEL or GEMINI_TTS_MODEL
-                prev = scenes[idx - 1].get("narration", "") if idx > 0 else ""
-                nxt = scenes[idx + 1].get("narration", "") if idx + 1 < len(scenes) else ""
-                call_gemini_tts_scene(scene["narration"], path, model, prev, nxt)
-            else:
-                asyncio.run(edge_tts_scene(scene["narration"], path))
-            pad_tail(path)
-            duration = round(probe_duration(path), 2)
-            checked_results[idx] = (path, duration)
-            report = voice_qc.check_scene(
-                scene["id"], scene.get("narration", ""), path, scene.get("keywords") or []
-            )
-        if report["status"] != "PASS":
-            failed.append(int(scene["id"]))
-
-    if failed:
-        raise RuntimeError(f"Voice QC ยังไม่ผ่านฉาก {failed}")
-
-    # Alignment ใช้ไฟล์เสียงที่ผ่าน QC เท่านั้น; เมื่อ Alignment ล้มเหลว Subtitle ใช้ Legacy fallback
-    if os.getenv("SUBTITLE_ALIGNMENT_ENABLED", "1") == "1":
-        for scene, (path, duration) in zip(scenes, checked_results):
-            try:
-                speech_alignment.create_alignment(
-                    int(scene["id"]), scene.get("narration", ""), str(path), float(duration)
-                )
-                print(f"[Alignment] ฉาก {scene['id']}: PASS")
-            except Exception as exc:
-                (pathlib.Path("output/alignment")).mkdir(parents=True, exist_ok=True)
-                (pathlib.Path("output/alignment") / f"scene_{int(scene['id']):02d}.json").unlink(missing_ok=True)
-                print(f"WARNING: Alignment ฉาก {scene['id']} ล้มเหลว ({exc}) -> ใช้ Legacy Subtitle")
-    summary = {
-        "status": "PASS", "provider": provider,
-        "scenes": [int(x["id"]) for x in scenes],
-        "retry_limit": max_retries,
-    }
-    qdir = pathlib.Path("output/voice_qc")
-    qdir.mkdir(parents=True, exist_ok=True)
-    (qdir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    return checked_results
-
-
 def main():
     script_path = OUT / "script.json"
     if not script_path.exists():
@@ -597,21 +518,6 @@ def main():
                 results = asyncio.run(generate_all_edge(scenes))
             except Exception as e2:
                 sys.exit(f"สร้างเสียงล้มเหลวทั้ง Gemini TTS และ edge-tts: {e2}")
-
-    # ตรวจเสียงจริงหลังสร้าง; หาก Gemini QC ไม่ผ่านหลัง Retry ให้ fallback เป็น Edge ทั้งคลิป
-    try:
-        results = run_voice_qc_and_alignment(scenes, results, provider_used)
-    except Exception as qc_error:
-        if provider_used == "gemini":
-            print(f"WARNING: Gemini Voice QC ไม่ผ่าน ({qc_error}) -> สร้างใหม่ทั้งคลิปด้วย Edge TTS")
-            provider_used = "edge"
-            try:
-                results = asyncio.run(generate_all_edge(scenes))
-                results = run_voice_qc_and_alignment(scenes, results, provider_used)
-            except Exception as edge_error:
-                sys.exit(f"Edge TTS / Voice QC ไม่ผ่าน: {edge_error}")
-        else:
-            sys.exit(f"Edge TTS / Voice QC ไม่ผ่าน: {qc_error}")
 
     if test:
         for s, (p, dur) in zip(scenes, results):

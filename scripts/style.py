@@ -280,9 +280,9 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
     head = (
         "Use attached images only as character identity references: "
         + "; ".join(parts)
-        + ". Preserve recognizable designs, signature colors and proportions while freely adapting pose, expression and action to the scene. "
+        + ". Preserve recognizable designs, colors and proportions while adapting pose and action to the scene. "
         "Show each selected character once, naturally integrated into the scene; do not copy reference layouts or pose lineups. "
-        "Give each character a distinct action silhouette. Keep the main subject largest and fully visible. "
+        "Keep the main subject largest and fully visible. "
     )
     if placement == "bottom_left":
         pos = []
@@ -303,7 +303,7 @@ def character_instruction(ids: list[str], placement: str = "hero_center") -> str
 
 # v4.2: คำที่ทำให้โมเดลภาพเติมความน่ารัก/หน้าตาให้ของทุกอย่าง -> ตัดออกจากคำบรรยายฉากและ IDENTITY LOCK
 # (ความน่ารักของสิ่งมีชีวิตมาจาก STYLE ส่วน _STYLE_LIVING อยู่แล้ว)
-MAX_PROMPT_CHARS = int(os.getenv("IMAGE_PROMPT_MAX_CHARS", "3200"))
+MAX_PROMPT_CHARS = int(os.getenv("IMAGE_PROMPT_MAX_CHARS", "2400"))
 CUTE_WORDS_RE = re.compile(
     r"\b(?:kawaii|chibi|cute|cutest|adorable|whimsical(?:ly)?|charming(?:ly)?|delightful(?:ly)?|playful(?:ly)?|friendly|anthropomorphic|personified)\b[,]?\s*",
     re.I,
@@ -317,7 +317,7 @@ def strip_cute_words(text: str) -> str:
 
 
 
-# v7.3: Dynamic Character Behavior + v6.7 Scene Visual Intent — explicit scene fields take priority; narration provides a safe fallback.
+# v6.7: Scene Visual Intent — explicit scene fields take priority; narration provides a safe fallback.
 VISUAL_INTENTS = {
     "object_focus": "Object Focus: isolate the exact main object and show its defining real-world shape and details.",
     "scientific_illustration": "Scientific Illustration: explain the scientific concept with accurate structures and relationships, every part factually grounded.",
@@ -403,17 +403,11 @@ def build_prompt(scene: dict) -> str:
     # v6.8.2: ท่าทางตัวละครมาจาก character_action เสมอ; ถ้า AI ไม่ให้มา ใช้คำสั่งสำรองให้ทำกิจกรรมกับวัตถุหลัก
     if char_ids:
         if character_action:
-            char_action_instruction = (
-                f"Render this exact readable character pose/reaction: {character_action}. "
-                "Make torso lean, limb placement, stance and facial expression unmistakable. "
-                "ORBI needs a distinct tilt/rotation/hover movement and cyan screen expression, not a static hover. "
-                "Show cold/heat/wind/rain/force reactions and cues (shiver, sweat, brace, shield, recoil, vapor, splashes) only when supported and plausible."
-            )
+            char_action_instruction = f"Character action (pose and expression follow this): {character_action}."
         else:
             char_action_instruction = (
-                "Create a dynamic, readable full-body OZONE pose with matching expression and scene interaction; "
-                "give ORBI a distinct hover movement/tilt/rotation and meaningful cyan screen expression. "
-                "Avoid static standing, generic smiling or merely looking."
+                "Character action: each character performs a visible action tied to the main subject, "
+                "such as reaching toward it, examining it closely or reacting to it."
             )
     else:
         char_action_instruction = ""
