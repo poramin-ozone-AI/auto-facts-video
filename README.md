@@ -1,4 +1,4 @@
-# Auto Facts Video v7.3 — คลิปความรู้แปลกๆ อัตโนมัติ (ฟรี 100%)
+# Auto Facts Video v7.1 — คลิปความรู้แปลกๆ อัตโนมัติ (ฟรี 100%)
 
 สร้างวิดีโอสั้นภาษาไทย **1080×1920 (9:16)** วันละ 1 คลิปบน **GitHub Actions** ด้วย Free Tier เท่านั้น ความยาวและจำนวนฉากปรับตามเนื้อหา (เป้าหมายพูดจริง ~40–90 วินาที) ผู้ใช้ดาวน์โหลดไฟล์ MP4 โดยตรงจาก GitHub Releases แล้วตรวจและโพสต์เอง
 
@@ -14,40 +14,14 @@
 |---|---|---|
 | 0 | `0_check_models.py` | เตือนถ้าชื่อโมเดล Gemini ใน env ไม่อยู่ในรายการ API (ไม่ทำให้ล้ม) |
 | 1 | `1_generate_script.py` | เขียนบท JSON: Gemini หลายรุ่น → Groq สำรอง; หมุนหมวดตามวัน; **ตรวจหัวข้อซ้ำ 60 เรื่องล่าสุดเท่านั้น**; คุณภาพอื่นคุมด้วย Prompt |
-| 2 | `2_generate_voice.py` | Gemini TTS (Puck) → Edge TTS สำรองทั้งคลิป; ตรวจเสียงจริงด้วย Whisper ASR, Retry เฉพาะฉาก และบันทึกผล Voice QC |
-| 2.1 | `voice_qc.py` / `voice_text_utils.py` | ถอดเสียงภาษาไทย เปรียบเทียบบทด้วย CER และเก็บรายงานรายฉาก |
-| 2.2 | `speech_alignment.py` | ใช้ Whisper speech-segment timestamps เป็นจุดอ้างอิงสร้างเวลา Subtitle รายท่อน (ไม่ใช่ forced alignment ระดับคำ) |
+| 2 | `2_generate_voice.py` | เสียงพากย์ Gemini TTS (Puck) → edge-tts สำรองทั้งคลิป; วัดความยาวจริง |
 | 3 | `3_generate_images.py` | ภาพ 720×1280 Cinematic 3D Documentary ด้วย Cloudflare FLUX.2 klein 4B; Prompt รายฉากมี Visual Intent โดยไม่กำหนดแนวทางเรื่องตัวหนังสือ |
 | 4 | `4_render_video.py` | เรนเดอร์ภาพนิ่ง + ซับเบิร์น + ปรับความดัง 2-pass (-14 LUFS) → `output.mp4` |
 | 5 | `5_save_history.py` | บันทึกหัวข้อที่ใช้แล้ว (หลังคลิปเต็มสำเร็จเท่านั้น) |
-| 6 | `6_quality_check.py` | ตรวจ MP4, ภาพ, Voice QC และ Timestamp; Alignment ที่ใช้ไม่ได้จะเตือนและใช้ Legacy Subtitle |
+| 6 | `6_quality_check.py` | ตรวจ 1080×1920, 30 fps, stream, ภาพฉาก, ภาพซ้ำ และเตือนฉาก > 5 วิ/คลิป > 180 วิ/ความดังเพี้ยน |
 | — | `wip.py` | (v6.3.2) ระบบทำต่อจากรอบที่ล้ม: `decide` ก่อนเริ่มขั้น 1 ตัดสินใจว่าจะทำต่อหรือเริ่มบทใหม่, `mark` ท้ายงานบันทึกสถานะ; เก็บบท/เสียง/ภาพที่ทำเสร็จไว้ใน Actions cache (ไม่ใช้ในโหมดทดสอบ) |
 
-ไฟล์อื่น: `style.py` (สไตล์ภาพ/Visual Intent/ตัวละคร/IDENTITY LOCK), `subtitles.py` (ซับไทย + คำสำคัญสีเหลือง; ใช้ Alignment JSON เมื่อผ่าน ไม่เช่นนั้นใช้ระบบเวลาเดิม), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `assets/characters/` (ภาพอ้างอิง 3D OZONE/ORBI — **ต้อง commit เฉพาะ ozone.png และ robot.png**)
-
-
-
-## v7.3: Dynamic Character Behavior
-
-- เพิ่มแนวทางออกแบบ Action ให้ OZONE มีท่าทางเต็มตัว สีหน้า และปฏิสัมพันธ์กับวัตถุ/สภาพแวดล้อมที่เห็นชัดในภาพ
-- ORBI ต้องมีการเคลื่อนที่เฉพาะตัว เช่น เอียง หมุน ลอยสูงต่ำ พุ่งเข้าใกล้/ถอย และแสดงสีหน้าบนจอ ไม่ใช่แค่ลอยนิ่งข้าง OZONE
-- เพิ่มปฏิกิริยาตามอุณหภูมิและสภาพแวดล้อม: หนาว ร้อน ลม ฝน แรงกระแทก อันตราย และการค้นพบ โดยใช้เฉพาะเมื่อ narration/ฉากรองรับ ไม่แต่งเงื่อนไขขึ้นเอง
-- เพิ่มความหลากหลายของท่าทางระหว่างฉากติดกัน ลดการยืนเฉย มอง ยิ้ม หรือชี้ซ้ำ
-- ขั้นภาพจะขยายคำสั่งให้โมเดลแสดง silhouette, แขนขา สีหน้า และปฏิสัมพันธ์ทางกายภาพให้อ่านออกชัดขึ้น
-- ยังคงภาพนิ่งต่อฉากตามระบบเดิม ไม่ได้เพิ่ม animation; ไม่เปลี่ยน provider/model/API, character reference, TTS, subtitle, rendering หรือ workflow
-- บทเก่าที่ยังไม่มี character_action แบบละเอียดรองรับได้ โดยขั้นสร้างภาพมีคำสั่ง fallback แบบ dynamic
-
-## v7.2: Voice Accuracy QC & Audio-Anchored Subtitles
-
-- เพิ่ม `faster-whisper` (multilingual, language=`th`) สำหรับถอดเสียงจริงรายฉากและเปรียบเทียบกับ narration ด้วย CER
-- เมื่อ Voice QC ไม่ผ่าน จะ Retry เฉพาะฉากเดิมสูงสุด 2 ครั้งด้วย provider/model/voice เดิม; หาก Gemini ยังไม่ผ่านจะสร้าง Edge TTS ใหม่ทั้งคลิปเพื่อคงบุคลิกเสียงเดียวกัน
-- หาก Edge TTS ยังไม่ผ่าน Voice QC จะหยุด Workflow พร้อมรายงาน แทนการเผยแพร่คลิปที่ไม่ผ่าน
-- เพิ่มรายงาน `output/voice_qc/scene_XX.json` และ `summary.json`; Resume จะไม่ข้ามเสียงเก่าหากไม่มีผล QC ผ่าน
-- เพิ่ม `speech_alignment.py` เพื่อใช้ Whisper speech-segment timestamps เป็นจุดอ้างอิงและ map cue ของบทต้นฉบับลงในช่วงเสียงพูด
-- **ข้อจำกัดด้านเวลา:** วิธีนี้เป็น segment-anchored interpolation ไม่ใช่ forced alignment หรือ timestamp ระดับคำ จึงควรตรวจฟังและประเมินกับเสียงไทยจริงก่อนใช้เป็นมาตรฐานความแม่นยำสูง
-- `subtitles.py` ใช้ Alignment JSON ที่ผ่านการตรวจ; หากไม่มี/เสีย จะกลับไปใช้ proportional timing + silence snap แบบ v7.1 โดยอัตโนมัติ
-- เพิ่ม Voice/Alignment checks ใน Final QC และ cache โฟลเดอร์ QC/Alignment กับ resume state
-- คง Gemini TTS, Edge TTS, รูปแบบซับ Loma, สี Keywords, FFmpeg, ความละเอียด และ Image Pipeline เดิม
+ไฟล์อื่น: `style.py` (สไตล์ภาพ/Visual Intent/ตัวละคร/IDENTITY LOCK), `subtitles.py` (ซับไทย + คำสำคัญสีเหลือง), `VISUAL_QC_CHECKLIST.md` (รายการตรวจภาพด้วยสายตา), `assets/characters/` (ภาพอ้างอิง 3D OZONE/ORBI — **ต้อง commit เฉพาะ ozone.png และ robot.png**)
 
 ## v7.1: Scene Pacing & Creative Image Direction
 - นำคำสั่งทั้งหมดที่ชี้นำว่า AI ควรมี/ไม่มีตัวหนังสือ สัญลักษณ์ หรือสูตรในภาพออกจาก Image Prompt เพื่อให้โมเดลเลือกองค์ประกอบเอง
@@ -116,7 +90,7 @@ Workflow ใช้ `contents: write` เพื่อสร้าง GitHub Relea
 | `GEMINI_TTS_FALLBACK_MODELS` | ว่าง | รุ่น TTS สำรองคั่นด้วย `,` (ว่าง = ใช้ edge-tts เมื่อรุ่นหลักล้ม) |
 | `HOOK_MAX_CHARS` | `60` | ความยาวสูงสุดของ HOOK ที่บอกใน prompt (ไม่มีการตรวจบังคับ) |
 | `IMAGE_DETAIL_LEVEL` | `rich` | `rich` = เพิ่มมิติภาพ |
-| `IMAGE_PROMPT_MAX_CHARS` | `3200` | งบความยาว prompt ภาพ (เกินแล้วตัดเฉพาะคำแนะนำเสริม ไม่ตัดคำอธิบายฉากหรือ IDENTITY LOCK) |
+| `IMAGE_PROMPT_MAX_CHARS` | `2400` | งบความยาว prompt ภาพ (เกินแล้วตัดเฉพาะคำแนะนำเสริม ไม่ตัดคำอธิบายฉากหรือ IDENTITY LOCK) |
 | `CF_IMAGE_MODEL` | `@cf/black-forest-labs/flux-2-klein-4b` | โมเดลภาพ |
 | `IMAGE_MAX_ATTEMPTS` / `IMAGE_RATE_LIMIT_RETRIES` / `IMAGE_RATE_LIMIT_WAIT` | `5` / `4` / `60` | retry ภาพและรอเมื่อเจอ 429 |
 | `CHARACTERS_ENABLED` / `CHAR_REF_MAX_SIDE` / `CHAR_REF_BG` | `1` / `511` / `cream` | ตัวละครและภาพอ้างอิง (ต้อง < 512 px) |
